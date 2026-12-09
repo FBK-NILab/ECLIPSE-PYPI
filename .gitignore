@@ -1,0 +1,93 @@
+# Byte-compiled / cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Build / packaging
+build/
+dist/
+*.egg-info/
+*.egg
+.eggs/
+wheels/
+pip-wheel-metadata/
+.installed.cfg
+MANIFEST
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+.python-version
+
+# Test / lint / type caches
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+.pyre/
+.pytype/
+.hypothesis/
+.tox/
+.nox/
+.coverage
+.coverage.*
+htmlcov/
+coverage.xml
+
+# Notebooks
+.ipynb_checkpoints/
+
+# Docs build
+site/
+docs/_build/
+
+# Data / model artifacts
+*.nii
+*.nii.gz
+*.trk
+*.trx
+*.tck
+*.ckpt
+*.pt
+*.pth
+*.h5
+*.npz
+
+# Environment / secrets
+.env
+.env.*
+!.env.example
+
+# Editors / OS
+.vscode/
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# Coding agents
+.agent-cache/
+.omp/
+.claude/
+.cursor/
+.cursorrules
+.aider*
+.codex/
+.gemini/
+.windsurf/
+.continue/
+.github/copilot-instructions.md
+.github/instructions/
+.junie/
+.clinerules
+.roo/
+.kilocode/
+.serena/
+.specstory/
+.opencode/
+.crush/
+CLAUDE.md
+CLAUDE.local.md
+AGENTS.md
+GEMINI.md

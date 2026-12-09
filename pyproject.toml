@@ -1,0 +1,33 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "eclipse-tractography"
+version = "0.1.0"
+description = "Edge-Convolution Latent Inference for Brain Tractography Embedding"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "BSD-2-Clause"
+license-files = ["LICENSE"]
+authors = [{ name = "Maharshi Gor", email = "gor.maharshi@gmail.com" }]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Programming Language :: Python :: 3",
+    "Topic :: Scientific/Engineering :: Medical Science Apps.",
+]
+dependencies = []
+
+[project.optional-dependencies]
+dev = ["pytest", "ruff"]
+
+[tool.hatch.build.targets.wheel]
+packages = ["eclipse"]
+
+[tool.ruff]
+line-length = 100
+src = [".", "tests"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
