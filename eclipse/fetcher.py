@@ -4,12 +4,7 @@ import logging
 
 from dipy.data import fetcher
 
-logger = logging.getLogger("dipy.data.fetcher")
-logger.setLevel(logging.INFO)
-
-handler = logging.StreamHandler(sys.stdout)
-handler.setFormatter(logging.Formatter("%(message)s"))
-logger.addHandler(handler)
+fetcher.logger = get_logger("eclipse")
 
 
 if "ECLIPSE_HOME" in os.environ:
