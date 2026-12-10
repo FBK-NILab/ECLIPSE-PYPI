@@ -2,6 +2,7 @@ import os
 
 from dipy.data import fetcher
 from dipy.utils.logging import get_logger
+
 fetcher.logger = get_logger("eclipse")
 
 
