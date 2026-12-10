@@ -1,6 +1,4 @@
 import os
-import sys
-import logging
 
 from dipy.data import fetcher
 from dipy.utils.logging import get_logger
@@ -24,3 +22,10 @@ checkpoint_fetcher = fetcher._make_fetcher(
     msg="Downloading the checkpoint of ECLIPSE",
     unzip=False
 )
+
+
+def get_checkpoint_path():
+    """Return the path of the ECLIPSE checkpoint, downloading it if needed."""
+    files, folder = checkpoint_fetcher()
+    return os.path.join(folder, next(iter(files)))
+
