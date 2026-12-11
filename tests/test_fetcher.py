@@ -36,8 +36,8 @@ def test_get_custom_checkpoint():
 
 
 @pytest.mark.network
-def test_get_custom_chekpoint_without_slash():
-    url = "https://zenodo.org/records/17981408/files/"
+def test_get_custom_checkpoint_without_slash():
+    url = "https://zenodo.org/records/17981408/files"
     name = "ECLIPSE_model.pth.tar"
     folder_name = 'no_slash_test'
 
