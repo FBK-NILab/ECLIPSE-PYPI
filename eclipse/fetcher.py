@@ -30,3 +30,25 @@ def get_checkpoint_path():
     files, folder = checkpoint_fetcher()
     return os.path.join(folder, next(iter(files)))
 
+
+def fetch_custom_weights(url, name, folder_name=''):
+    """Fetch custom weights of the ECLIPSE model, downloading it from the URL. This will disable md5 checks."""
+
+    if not folder_name or folder_name == '':
+        folder_name = 'custom'
+
+    print(os.path.join(eclipse_home, folder_name))
+
+    custom_fetcher = fetcher._make_fetcher(
+        "fetch_custom_weights_for_eclipse",
+        os.path.join(eclipse_home, folder_name),
+        url,
+        remote_fnames=[name],
+        local_fnames=[name],
+        doc=f'Download the custom {name} checkpoint of ECLIPSE',
+        msg=f'Download the custom {name} checkpoint of ECLIPSE',
+        unzip=False
+    )
+
+    files, folder = custom_fetcher()
+    return os.path.join(folder, next(iter(files)))
