@@ -33,3 +33,15 @@ def test_get_custom_checkpoint():
 
     assert path == os.path.join(eclipse_home, 'custom', name)
     assert os.path.isfile(path)
+
+
+@pytest.mark.network
+def test_get_custom_chekpoint_without_slash():
+    url = "https://zenodo.org/records/17981408/files/"
+    name = "ECLIPSE_model.pth.tar"
+    folder_name = 'no_slash_test'
+
+    path = fetch_custom_weights(url, name, folder_name=folder_name)
+
+    assert path == os.path.join(eclipse_home, folder_name, name)
+    assert os.path.isfile(path)
