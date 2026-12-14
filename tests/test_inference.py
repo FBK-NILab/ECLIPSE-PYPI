@@ -278,6 +278,33 @@ def test_load_model_matches_the_cpu_model(checkpoint):
     )
 
 
+def test_load_model_cpu_backend_matches_webgpu_on_cpu(checkpoint):
+    path = checkpoint[0]
+    model = load_model(path, backend="cpu")
+    assert isinstance(model, ECLIPSE)
+    assert not model.on_gpu
+
+    streamlines = make_streamlines(5)
+    np.testing.assert_array_equal(
+        model.embed(streamlines), load_model(path, backend="webgpu").embed(streamlines)
+    )
+
+
+def test_unknown_backend_message_lists_cpu(checkpoint):
+    with pytest.raises(ValueError, match="'cpu'"):
+        load_model(checkpoint[0], backend="onnx")
+
+
+def test_embed_cpu_backend(checkpoint):
+    path, state_dict = checkpoint
+    streamlines = make_streamlines(7)
+    np.testing.assert_allclose(
+        embed(streamlines, checkpoint_path=path, backend="cpu", chunk_dim=3, workers=2),
+        ECLIPSE(state_dict).embed(streamlines),
+        atol=1e-5,
+    )
+
+
 def test_load_model_custom_config(checkpoint):
     config = _common.get_model_config("latest")
     model = load_model(checkpoint[0], which="Custom", config=config)
