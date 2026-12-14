@@ -81,7 +81,8 @@ def get_model_config(which="latest", config=None):
         Architecture of custom weights. Required with ``"custom"``, and used only with it.
         It needs the keys ``input_size``, ``hidden_dims_ec``, ``hidden_dims_dec``,
         ``embedding_size``, ``aggr``, ``batch_norm``, ``activation`` and ``architecture``
-        (a key of ``_architectures``, e.g. ``"icpr_2026"``).
+        (a key of ``_architectures``, e.g. ``"icpr_2026"``). ``activation`` is case
+        insensitive and is returned in lowercase.
 
     Returns
     -------
@@ -110,6 +111,9 @@ def get_model_config(which="latest", config=None):
     elif which == "custom":
         if config is None:
             raise ValueError("When 'which' is set to custom the 'config' parameter is required")
+        config = dict(config)  # do not change the caller's dict
+        if isinstance(config.get("activation"), str):
+            config["activation"] = config["activation"].lower()
         _check_config(config)
     else:
         raise ValueError(

@@ -105,6 +105,15 @@ def test_custom_config():
     assert result is not config
 
 
+@pytest.mark.parametrize("name", ["ReLU", "LeakyReLU", "GELU"])
+def test_custom_activation_is_case_insensitive(name):
+    config = custom_config(activation=name)
+    result = get_model_config("custom", config)
+
+    assert result["activation"] == name.lower()
+    assert config["activation"] == name  # the caller's dict is unchanged
+
+
 def test_custom_without_config_raises():
     with pytest.raises(ValueError, match="'config' parameter is required"):
         get_model_config("custom")

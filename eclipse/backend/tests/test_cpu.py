@@ -66,6 +66,16 @@ def test_activations_keep_float32_and_shape(activation):
     assert y.shape == x.shape
 
 
+@pytest.mark.parametrize("name", ["ReLU", "RELU", "LeakyReLU", "LEAKYRELU", "GELU", "Gelu"])
+def test_activation_names_are_case_insensitive(name):
+    np.testing.assert_array_equal(_activate_np(X, name), _activate_np(X, name.lower()))
+
+
+def test_unknown_activation_raises():
+    with pytest.raises(ValueError, match="'tanh' is not available"):
+        _activate_np(X, "tanh")
+
+
 def test_activations_cover_all_config_values():
     # Every activation a config may name has a branch here; None is the identity.
     for activation in _ACTIVATIONS:

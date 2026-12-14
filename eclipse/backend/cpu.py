@@ -2,7 +2,8 @@ import math
 
 import numpy as np
 
-LEAKY_SLOPE = 0.2
+from ._common import _ACTIVATIONS, LEAKY_SLOPE
+
 
 def _erf(x):
     """Abramowitz and Stegun 7.1.26, max absolute error 1.5e-7 (same as the shaders)."""
@@ -13,10 +14,17 @@ def _erf(x):
 
 
 def _activate_np(x, activation):
-    if activation == 'relu':
+    """Apply ``activation`` (case insensitive) to ``x``; ``None`` returns ``x`` unchanged."""
+    if activation is None:
+        return x
+    name = activation.lower()
+    if name == "relu":
         return np.maximum(x, 0)
-    if activation == 'leakyrelu':
+    if name == "leakyrelu":
         return np.where(x >= 0, x, LEAKY_SLOPE * x)
-    if activation == 'gelu':
+    if name == "gelu":
         return (0.5 * x * (1.0 + _erf(x * np.float32(1 / math.sqrt(2))))).astype(np.float32)
-    return x
+    raise ValueError(
+        f"The provided activation {activation!r} is not available. "
+        f"Please choose among {_ACTIVATIONS}"
+    )
