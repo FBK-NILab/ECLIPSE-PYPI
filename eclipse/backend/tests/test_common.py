@@ -2,6 +2,7 @@ import logging
 
 import numpy as np
 import pytest
+from dipy.tracking.streamline import Streamlines
 
 from eclipse.backend._common import (
     _ACTIVATIONS,
@@ -13,6 +14,7 @@ from eclipse.backend._common import (
     Dense,
     _architectures,
     _available_config_keys,
+    _graph,
     _released_configs,
     fold_mlp,
     fold_weights,
@@ -298,3 +300,62 @@ def test_weights_of_another_architecture_raise(make_state_dict):
     sd = make_state_dict("custom", custom_config(embedding_size=16))
     with pytest.raises(ValueError, match="has shape"):
         fold_weights(sd, "icpr_2026")
+
+
+# ----------------------------------------------------------------------------- _graph
+
+
+def make_streamlines(lengths, seed=0):
+    rng = np.random.default_rng(seed)
+    return [rng.normal(size=(n, 3)).astype(np.float32) for n in lengths]
+
+
+def test_graph_offsets_and_flags():
+    streamlines = make_streamlines([3, 1, 0, 2])
+    points, flags, offsets = _graph(streamlines)
+
+    np.testing.assert_array_equal(offsets, [0, 3, 4, 4, 6])
+    # bit 0: has a previous point, bit 1: has a next point
+    np.testing.assert_array_equal(flags, [2, 3, 1, 0, 2, 1])
+    np.testing.assert_array_equal(points, np.concatenate(streamlines))
+
+
+def test_graph_dtypes_and_layout():
+    points, flags, offsets = _graph(make_streamlines([3, 1, 0, 2]))
+
+    assert points.dtype == np.float32
+    assert points.shape == (6, 3)
+    assert points.flags["C_CONTIGUOUS"]
+    assert flags.dtype == np.uint32
+    assert offsets.dtype == np.int64
+
+
+def test_graph_converts_float64_and_lists():
+    lines = [np.arange(6, dtype=np.float64).reshape(2, 3), [[1, 2, 3]]]
+    points, flags, offsets = _graph(lines)
+
+    assert points.dtype == np.float32
+    np.testing.assert_array_equal(points, [[0, 1, 2], [3, 4, 5], [1, 2, 3]])
+    np.testing.assert_array_equal(flags, [2, 1, 0])
+    np.testing.assert_array_equal(offsets, [0, 2, 3])
+
+
+@pytest.mark.parametrize("streamlines", [[], [np.empty((0, 3))]], ids=["no lines", "empty line"])
+def test_graph_without_points(streamlines):
+    points, flags, offsets = _graph(streamlines)
+
+    assert points.shape == (0, 3)
+    assert points.dtype == np.float32
+    assert flags.shape == (0,)
+    np.testing.assert_array_equal(offsets, [0] * (len(streamlines) + 1))
+    assert offsets.dtype == np.int64
+
+
+def test_graph_accepts_dipy_streamlines():
+    # No empty line here: dipy's Streamlines drops zero-length streamlines when built.
+    lines = make_streamlines([3, 1, 2])
+    expected = _graph(lines)
+    result = _graph(Streamlines(lines))
+
+    for a, b in zip(result, expected, strict=True):
+        np.testing.assert_array_equal(a, b)

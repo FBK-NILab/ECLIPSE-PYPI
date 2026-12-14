@@ -325,3 +325,20 @@ def fold_weights(state_dict, which="latest", config=None):
     if remaining:
         raise KeyError(f"Unexpected keys in the state dict: {sorted(remaining)}")
     return blocks
+
+
+def _graph(streamlines):
+    """Concatenated points, neighbour flags and per-streamline node offsets."""
+    lengths = np.array([len(line) for line in streamlines], dtype=np.int64)
+    offsets = np.concatenate([[0], np.cumsum(lengths)]).astype(np.int64)
+    n_nodes = int(offsets[-1])
+    if n_nodes:
+        points = np.concatenate([np.asarray(line, dtype=np.float32).reshape(-1, 3) for line in streamlines])
+    else:
+        points = np.empty((0, 3), dtype=np.float32)
+    index = np.arange(n_nodes)
+    start = np.repeat(offsets[:-1], lengths)
+    end = np.repeat(offsets[1:], lengths)
+    flags = (index > start).astype(np.uint32) | ((index < end - 1).astype(np.uint32) << 1)
+    return np.ascontiguousarray(points), flags, offsets
+
