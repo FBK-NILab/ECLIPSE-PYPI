@@ -63,7 +63,9 @@ def check_streamlines(streamlines):
 
 def _load_numpy(state_dict, which, config, gpu):
     if gpu is not None:
-        raise NotImplementedError("The WebGPU backend is not available yet: use gpu=None")
+        from .backend.wgpu import ECLIPSEWgpu, webgpu_device
+        return ECLIPSEWgpu(state_dict, which=which, config=config, device=webgpu_device(gpu))
+
     from .backend.cpu import ECLIPSE
 
     return ECLIPSE(state_dict, which=which, config=config)
@@ -97,28 +99,40 @@ def load_model(
         (see ``eclipse.backend._common.get_model_config``).
     backend : str, optional
         ``"webgpu"`` (default): NumPy on the CPU, WebGPU on the GPU; no PyTorch needed.
+        ``"cpu"``: NumPy only, so ``gpu`` must be ``None``.
         ``"torch"``: the original PyTorch model.
     gpu : int, optional
-        Index of the GPU to use; ``None`` (default) runs on the CPU.
+        Index of the GPU to use, in ``eclipse.backend.wgpu.list_webgpu_adapters()``: 0 is the
+        most powerful GPU. ``None`` (default) runs on the CPU.
     verbose : bool, optional
         Log where the weights come from and what the model runs on.
 
     Returns
     -------
-    The model, with ``embed``, ``forward``, ``embedding_size`` and ``on_gpu``.
+    The model, with ``embed``, ``forward``, ``embedding_size`` and ``on_gpu``:
+    ``eclipse.backend.cpu.ECLIPSE`` without ``gpu``, ``eclipse.backend.wgpu.ECLIPSEWgpu``
+    with it.
 
     Raises
     ------
     ValueError
-        If ``backend`` is unknown, if ``which="custom"`` is given without ``checkpoint_path``, or
-        for the reasons of ``get_model_config``.
+        If ``backend`` is unknown, if ``backend="cpu"`` is given with ``gpu``, if
+        ``which="custom"`` is given without ``checkpoint_path``, if ``gpu`` is not the index of
+        a GPU, or for the reasons of ``get_model_config``.
+    ImportError
+        If ``gpu`` is given and the ``wgpu`` package is not installed.
+    RuntimeError
+        If ``gpu`` is given and no WebGPU compatible GPU is found.
     NotImplementedError
-        For a backend or a device that is not available yet.
+        For the ``"torch"`` backend, which is not available yet.
     KeyError
         If the checkpoint does not match the architecture.
     """
     if backend not in _loaders:
         raise ValueError(f"Unknown backend {backend!r}, choose one among {BACKENDS}")
+
+    if backend == 'cpu' and gpu is not None:
+        raise ValueError("When using the 'cpu' backend, the gpu parameter must be None")
 
     if checkpoint_path is None:
         if which.lower() == "custom":
