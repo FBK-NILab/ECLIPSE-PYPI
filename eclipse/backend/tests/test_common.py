@@ -21,6 +21,7 @@ from eclipse.backend._common import (
     get_blocks,
     get_model_config,
     layer_sizes,
+    split_first,
 )
 
 ICPR_2026_SIZES = {
@@ -309,6 +310,46 @@ def test_weights_of_another_architecture_raise(make_state_dict):
     sd = make_state_dict("custom", custom_config(embedding_size=16))
     with pytest.raises(ValueError, match="has shape"):
         fold_weights(sd, "icpr_2026")
+
+
+# ----------------------------------------------------------------------------- split_first
+
+
+def random_dense(cout, cin, seed=0):
+    rng = np.random.default_rng(seed)
+    arrays = [rng.normal(size=shape).astype(np.float32) for shape in [(cout, cin), *[(cout,)] * 3]]
+    return Dense(*arrays)
+
+
+def test_split_first_matches_the_edge_input():
+    layer = random_dense(5, 8)
+    rng = np.random.default_rng(1)
+    xi, xj = rng.normal(size=(2, 10, 4)).astype(np.float32)
+    w_self, w_nbr = split_first(layer)
+    expected = np.concatenate([xi, xj - xi], axis=1) @ layer.weight.T
+    np.testing.assert_allclose(xi @ w_self.T + xj @ w_nbr.T, expected, rtol=1e-5, atol=1e-5)
+
+
+def test_split_first_shapes_and_dtypes():
+    w_self, w_nbr = split_first(random_dense(64, 6))
+    for w in (w_self, w_nbr):
+        assert w.shape == (64, 3)
+        assert w.dtype == np.float32
+        assert w.flags.c_contiguous
+
+
+def test_split_first_does_not_change_the_layer():
+    layer = random_dense(5, 8)
+    before = layer.weight.copy()
+    w_self, w_nbr = split_first(layer)
+    w_self += 1
+    w_nbr += 1
+    np.testing.assert_array_equal(layer.weight, before)
+
+
+def test_split_first_odd_input_raises():
+    with pytest.raises(ValueError, match="even input size, got 7"):
+        split_first(random_dense(5, 7))
 
 
 # ----------------------------------------------------------------------------- _graph

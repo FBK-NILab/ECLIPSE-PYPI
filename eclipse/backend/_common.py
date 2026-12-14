@@ -10,6 +10,7 @@ implement the model by hand (NumPy and WebGPU):
   architecture. ``layer_sizes`` gives only their sizes.
 - ``fold_mlp`` and ``fold_weights``: read the weights of the checkpoint, check them, and
   replace each BatchNorm with a multiplication and an addition (see ``fold_mlp``).
+- ``split_first``: the first layer of an EdgeConv as two weights, one per point of the edge.
 
 The PyTorch backend does not need ``fold_mlp`` or ``fold_weights``: PyTorch reads the
 checkpoint and runs BatchNorm itself.
@@ -46,6 +47,8 @@ _CONFIG_FIELDS = set(_released_configs[LATEST])
 
 BN_EPS = 1e-5  # the default eps of torch.nn.BatchNorm1d
 LEAKY_SLOPE = 0.2  # negative slope of the LeakyReLU used in training
+WORKGROUP_SIZE = 64
+BLOCK = 16
 
 _ACTIVATIONS = ("relu", "leakyrelu", "gelu", None)
 _AGGREGATIONS = ("max", "mean", "add", "sum")
@@ -329,6 +332,38 @@ def fold_weights(state_dict, which="latest", config=None):
     if remaining:
         raise KeyError(f"Unexpected keys in the state dict: {sorted(remaining)}")
     return blocks
+
+
+def split_first(layer):
+    """Split the first layer of an EdgeConv into the parts applied to x_i and to x_j.
+
+    The first layer of an EdgeConv takes ``[x_i, x_j - x_i]``. Writing its weight as
+    ``[wa | wb]``::
+
+        [x_i, x_j - x_i] @ [wa | wb].T = x_i @ (wa - wb).T + x_j @ wb.T
+
+    so each part can be computed once per point instead of once per edge.
+
+    Parameters
+    ----------
+    layer : Dense
+        The first layer of the block, of input size ``2 * in``.
+
+    Returns
+    -------
+    w_self, w_nbr : np.ndarray of shape (out, in), float32
+        ``wa - wb``, applied to the point itself, and ``wb``, applied to its neighbour.
+
+    Raises
+    ------
+    ValueError
+        If the input size of the layer is odd.
+    """
+    cin2 = layer.weight.shape[1]
+    if cin2 % 2:
+        raise ValueError(f"The first layer of an EdgeConv needs an even input size, got {cin2}")
+    wa, wb = layer.weight[:, : cin2 // 2], layer.weight[:, cin2 // 2 :]
+    return (wa - wb).astype(np.float32), np.ascontiguousarray(wb, dtype=np.float32)
 
 
 def _graph(streamlines):
