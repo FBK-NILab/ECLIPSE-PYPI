@@ -1,0 +1,322 @@
+import collections
+import logging
+import pickle
+import threading
+import zipfile
+from typing import ClassVar
+
+import numpy as np
+import pytest
+
+from eclipse import fetcher
+from eclipse.backend import _common
+from eclipse.backend.cpu import ECLIPSE
+from eclipse.backend.tests.conftest import build_state_dict
+from eclipse.inference import (
+    check_embedding_params,
+    check_streamlines,
+    embed,
+    embed_streamlines,
+    load_model,
+)
+
+# ---------------------------------------------------------------- helpers
+
+
+class FakeModel:
+    """Embeds streamline i as (x of its first point, number of points), and records the calls."""
+
+    embedding_size = 2
+
+    def __init__(self, on_gpu=False):
+        self.on_gpu = on_gpu
+        self.chunk_sizes = []
+        self.threads = set()
+
+    def embed(self, streamlines):
+        self.chunk_sizes.append(len(streamlines))
+        self.threads.add(threading.get_ident())
+        return np.array([[line[0][0], len(line)] for line in streamlines], dtype=np.float32)
+
+
+def make_streamlines(n, seed=0):
+    """n streamlines of 2 to 9 points; the first point of streamline i has x = i."""
+    rng = np.random.default_rng(seed)
+    streamlines = []
+    for i in range(n):
+        line = rng.normal(size=(int(rng.integers(2, 10)), 3)).astype(np.float32)
+        line[0, 0] = i
+        streamlines.append(line)
+    return streamlines
+
+
+def expected_fake_embeddings(streamlines):
+    return np.array([[i, len(line)] for i, line in enumerate(streamlines)], dtype=np.float32)
+
+
+class _Global:
+    """A global of the pickle (module.name) written without importing it."""
+
+    def __init__(self, module, name):
+        self.module = module
+        self.name = name
+
+    def __call__(self, *args):  # pickle requires the function of a reduce to be callable
+        raise TypeError("only used to write a pickle")
+
+
+class _Storage:
+    def __init__(self, key, array):
+        self.key = key
+        self.array = array
+
+
+_STORAGE_NAMES = {np.dtype(np.float32): "FloatStorage", np.dtype(np.int64): "LongStorage"}
+
+
+class _TorchFormatPickler(pickle._Pickler):
+    """Pickles NumPy arrays as torch.save pickles tensors, so torch is not needed."""
+
+    dispatch: ClassVar[dict] = dict(pickle._Pickler.dispatch)
+
+    def __init__(self, file):
+        super().__init__(file, protocol=2)
+        self.storages = {}
+
+    def _save_global(self, obj):
+        self.write(pickle.GLOBAL + f"{obj.module}\n{obj.name}\n".encode())
+
+    dispatch[_Global] = _save_global
+
+    def persistent_id(self, obj):
+        if isinstance(obj, _Storage):
+            storage_type = _Global("torch", _STORAGE_NAMES[obj.array.dtype])
+            return ("storage", storage_type, obj.key, "cpu", obj.array.size)
+        return None
+
+    def reducer_override(self, obj):
+        if isinstance(obj, (np.ndarray, np.generic)):
+            array = np.array(obj, order="C")
+            key = str(len(self.storages))
+            self.storages[key] = array
+            stride = tuple(s // array.itemsize for s in array.strides)
+            rebuild = _Global("torch._utils", "_rebuild_tensor_v2")
+            args = (_Storage(key, array), 0, array.shape, stride, False, collections.OrderedDict())
+            return rebuild, args
+        return NotImplemented
+
+
+def write_checkpoint(path, obj):
+    """Write obj, which may contain NumPy arrays, in the zip format of torch.save."""
+    with zipfile.ZipFile(path, "w") as archive:
+        with archive.open("archive/data.pkl", "w") as file:
+            pickler = _TorchFormatPickler(file)
+            pickler.dump(obj)
+        archive.writestr("archive/byteorder", "little")
+        for key, array in pickler.storages.items():
+            little = array.astype(array.dtype.newbyteorder("<"))
+            archive.writestr(f"archive/data/{key}", little.tobytes())
+
+
+@pytest.fixture
+def checkpoint(tmp_path):
+    """Path of a checkpoint with random weights for the latest architecture, and the weights."""
+    state_dict = build_state_dict()
+    path = tmp_path / "model.pth.tar"
+    write_checkpoint(path, {"epoch": 1, "model": state_dict})
+    return path, state_dict
+
+
+# ---------------------------------------------------------------- checks
+
+
+@pytest.mark.parametrize("chunk_dim", [0, -1, 2.0, "10", None, True])
+def test_invalid_chunk_dim(chunk_dim):
+    with pytest.raises(ValueError, match="chunk_dim"):
+        check_embedding_params(chunk_dim, None)
+
+
+@pytest.mark.parametrize("workers", [0, -2, 1.5, "4", True])
+def test_invalid_workers(workers):
+    with pytest.raises(ValueError, match="workers"):
+        check_embedding_params(10, workers)
+
+
+@pytest.mark.parametrize("workers", [None, 1, 8])
+def test_valid_params(workers):
+    check_embedding_params(1, workers)
+
+
+@pytest.mark.parametrize("bad", [np.zeros((4, 2)), np.zeros(3), np.zeros((2, 3, 3))])
+def test_invalid_streamline_shape(bad):
+    streamlines = [np.zeros((5, 3)), bad]
+    with pytest.raises(ValueError, match="streamline 1"):
+        check_streamlines(streamlines)
+
+
+def test_valid_streamlines():
+    check_streamlines(make_streamlines(5) + [[[0, 0, 0], [1, 1, 1]]])
+
+
+def test_embed_streamlines_checks_params():
+    with pytest.raises(ValueError, match="chunk_dim"):
+        embed_streamlines(FakeModel(), make_streamlines(3), chunk_dim=0)
+
+
+def test_embed_checks_before_loading(tmp_path):
+    # the checkpoint does not exist: the arguments must be rejected before it is read
+    missing = tmp_path / "missing.pth.tar"
+    with pytest.raises(ValueError, match="workers"):
+        embed(make_streamlines(2), checkpoint_path=missing, workers=0)
+    with pytest.raises(ValueError, match="streamline 0"):
+        embed([np.zeros((3, 2))], checkpoint_path=missing)
+    with pytest.raises(ValueError, match="backend"):
+        embed(make_streamlines(2), checkpoint_path=missing, backend="onnx")
+
+
+# ---------------------------------------------------------------- embed_streamlines
+
+
+@pytest.mark.parametrize("chunk_dim", [1, 2, 7, 100])
+@pytest.mark.parametrize("workers", [None, 1, 4])
+def test_result_independent_of_chunks_and_workers(chunk_dim, workers):
+    streamlines = make_streamlines(13)
+    model = FakeModel()
+    result = embed_streamlines(model, streamlines, chunk_dim=chunk_dim, workers=workers)
+
+    np.testing.assert_array_equal(result, expected_fake_embeddings(streamlines))
+    assert sorted(model.chunk_sizes) == sorted(
+        [chunk_dim] * (13 // chunk_dim) + ([13 % chunk_dim] if 13 % chunk_dim else [])
+    )
+
+
+def test_threads_used_on_cpu_with_workers():
+    model = FakeModel(on_gpu=False)
+    embed_streamlines(model, make_streamlines(20), chunk_dim=2, workers=4)
+    assert threading.get_ident() not in model.threads
+
+
+@pytest.mark.parametrize("workers", [None, 1, 4])
+def test_no_threads_on_gpu(workers):
+    model = FakeModel(on_gpu=True)
+    streamlines = make_streamlines(20)
+    result = embed_streamlines(model, streamlines, chunk_dim=2, workers=workers)
+    assert model.threads == {threading.get_ident()}
+    np.testing.assert_array_equal(result, expected_fake_embeddings(streamlines))
+
+
+@pytest.mark.parametrize("workers", [None, 3])
+def test_verbose_progress_bar(workers, capsys):
+    streamlines = make_streamlines(6)
+    result = embed_streamlines(FakeModel(), streamlines, chunk_dim=2, verbose=True, workers=workers)
+    np.testing.assert_array_equal(result, expected_fake_embeddings(streamlines))
+    assert "Embedding data chunks" in capsys.readouterr().err
+
+
+def test_empty_input():
+    model = FakeModel()
+    result = embed_streamlines(model, [], workers=4)
+    assert result.shape == (0, FakeModel.embedding_size)
+    assert result.dtype == np.float32
+    assert model.chunk_sizes == []
+
+
+# ---------------------------------------------------------------- load_model
+
+
+def test_latest_is_the_same_in_fetcher_and_common():
+    assert fetcher.LATEST == _common.LATEST
+    assert set(fetcher._released_checkpoints) == set(_common._released_configs)
+
+
+def test_load_model_unknown_backend(checkpoint):
+    with pytest.raises(ValueError, match="Unknown backend"):
+        load_model(checkpoint[0], backend="onnx")
+
+
+@pytest.mark.parametrize("which", ["custom", "CUSTOM"])
+def test_load_model_custom_needs_a_path(which):
+    with pytest.raises(ValueError, match="fetch_custom_weights"):
+        load_model(which=which)
+
+
+def test_load_model_unknown_which_without_path():
+    with pytest.raises(ValueError, match="checkpoints available"):
+        load_model(which="unknown")
+
+
+def test_load_model_not_a_checkpoint(tmp_path):
+    path = tmp_path / "model.pth.tar"
+    path.write_bytes(b"not a zip")
+    with pytest.raises(ValueError, match="not a zip checkpoint"):
+        load_model(path)
+
+
+def test_load_model_not_available_yet(checkpoint):
+    with pytest.raises(NotImplementedError, match="WebGPU"):
+        load_model(checkpoint[0], gpu=0)
+    with pytest.raises(NotImplementedError, match="torch"):
+        load_model(checkpoint[0], backend="torch")
+
+
+def test_load_model_wrong_architecture(tmp_path):
+    path = tmp_path / "model.pth.tar"
+    write_checkpoint(path, {"model": {"unrelated.weight": np.zeros((2, 2), np.float32)}})
+    with pytest.raises(KeyError):
+        load_model(path)
+
+
+def test_load_model_matches_the_cpu_model(checkpoint):
+    path, state_dict = checkpoint
+    model = load_model(path)
+    assert isinstance(model, ECLIPSE)
+    assert not model.on_gpu
+
+    streamlines = make_streamlines(5)
+    np.testing.assert_array_equal(
+        model.embed(streamlines), ECLIPSE(state_dict).embed(streamlines)
+    )
+
+
+def test_load_model_custom_config(checkpoint):
+    config = _common.get_model_config("latest")
+    model = load_model(checkpoint[0], which="Custom", config=config)
+    assert model.embedding_size == config["embedding_size"]
+
+
+def test_load_model_verbose_logs(checkpoint, caplog):
+    with caplog.at_level(logging.INFO, logger="eclipse"):
+        load_model(checkpoint[0], verbose=True)
+        load_model(checkpoint[0], verbose=False)
+    assert caplog.messages == [
+        f"Model state dict loaded from {checkpoint[0]}",
+        "Running on the CPU",
+    ]
+
+
+# ---------------------------------------------------------------- embed
+
+
+@pytest.mark.parametrize("chunk_dim, workers", [(10000, None), (2, None), (2, 3), (1, 4)])
+def test_embed_end_to_end(checkpoint, chunk_dim, workers):
+    path, state_dict = checkpoint
+    streamlines = make_streamlines(7)
+    expected = ECLIPSE(state_dict).embed(streamlines)
+
+    result = embed(streamlines, checkpoint_path=path, chunk_dim=chunk_dim, workers=workers)
+
+    assert result.shape == (7, expected.shape[1])
+    np.testing.assert_allclose(result, expected, rtol=1e-5, atol=1e-5)
+
+
+def test_embed_empty(checkpoint):
+    result = embed([], checkpoint_path=checkpoint[0])
+    assert result.shape == (0, _common.get_model_config()["embedding_size"])
+
+
+@pytest.mark.network
+def test_embed_with_released_checkpoint():
+    streamlines = make_streamlines(4)
+    result = embed(streamlines)
+    assert result.shape == (4, _common.get_model_config()["embedding_size"])
+    assert np.isfinite(result).all()

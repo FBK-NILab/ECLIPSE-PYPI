@@ -1,0 +1,212 @@
+"""Embed streamlines with ECLIPSE.
+
+``embed`` loads the model and embeds the streamlines in one call. To embed several sets of
+streamlines with the same weights, load the model once with ``load_model`` and pass it to
+``embed_streamlines``.
+
+Examples
+--------
+>>> from eclipse.inference import embed, embed_streamlines, load_model
+>>> embeddings = embed(streamlines)  # downloads the latest released checkpoint if needed
+>>> model = load_model()
+>>> first = embed_streamlines(model, streamlines_1)
+>>> second = embed_streamlines(model, streamlines_2, workers=4)
+"""
+
+import math
+from concurrent.futures import ThreadPoolExecutor
+
+import numpy as np
+from dipy.utils.logging import get_logger
+from tqdm import tqdm
+
+from .backend.checkpoint import load_checkpoint
+from .fetcher import get_checkpoint_path
+
+logger = get_logger("eclipse")
+
+BACKENDS = ("webgpu", "torch", "cpu")
+
+
+def check_embedding_params(chunk_dim, workers):
+    """Check the parameters of ``embed_streamlines``.
+
+    Raises
+    ------
+    ValueError
+        If ``chunk_dim`` is not a positive integer, or ``workers`` is neither ``None`` nor a
+        positive integer.
+    """
+    if isinstance(chunk_dim, bool) or not isinstance(chunk_dim, int) or chunk_dim < 1:
+        raise ValueError(f"chunk_dim must be a positive integer, got {chunk_dim!r}")
+    if workers is not None and (
+        isinstance(workers, bool) or not isinstance(workers, int) or workers < 1
+    ):
+        raise ValueError(f"workers must be None or a positive integer, got {workers!r}")
+
+
+def check_streamlines(streamlines):
+    """Check that every streamline has shape (n_points, 3).
+
+    Raises
+    ------
+    ValueError
+        If a streamline does not have shape (n_points, 3); the message gives its index.
+    """
+    for i, line in enumerate(streamlines):
+        shape = np.shape(line)
+        if len(shape) != 2 or shape[1] != 3:
+            raise ValueError(
+                f"Each streamline must have shape (n_points, 3), streamline {i} has shape {shape}"
+            )
+
+
+def _load_numpy(state_dict, which, config, gpu):
+    if gpu is not None:
+        raise NotImplementedError("The WebGPU backend is not available yet: use gpu=None")
+    from .backend.cpu import ECLIPSE
+
+    return ECLIPSE(state_dict, which=which, config=config)
+
+
+def _load_torch(state_dict, which, config, gpu):
+    raise NotImplementedError("The torch backend is not available yet")
+
+
+# One loader per backend: a loader takes (state_dict, which, config, gpu) and returns the model.
+_loaders = { "cpu": _load_numpy, "webgpu": _load_numpy, "torch": _load_torch}
+
+
+def load_model(
+    checkpoint_path=None, which="latest", config=None, backend="webgpu", gpu=None, verbose=False
+):
+    """Load ECLIPSE with the chosen backend.
+
+    Parameters
+    ----------
+    checkpoint_path : str or path-like, optional
+        The checkpoint to load, as written by ``torch.save``. ``None`` (default) downloads the
+        released checkpoint named by ``which``, if it is not already on disk
+        (see ``eclipse.fetcher.get_checkpoint_path``).
+    which : str, optional
+        The release the weights come from: ``"latest"`` (default), a released name such as
+        ``"icpr_2026"``, or ``"custom"``. It chooses both the checkpoint and the architecture, so
+        the two always match. Case insensitive.
+    config : dict, optional
+        The architecture of custom weights, required with ``which="custom"``
+        (see ``eclipse.backend._common.get_model_config``).
+    backend : str, optional
+        ``"webgpu"`` (default): NumPy on the CPU, WebGPU on the GPU; no PyTorch needed.
+        ``"torch"``: the original PyTorch model.
+    gpu : int, optional
+        Index of the GPU to use; ``None`` (default) runs on the CPU.
+    verbose : bool, optional
+        Log where the weights come from and what the model runs on.
+
+    Returns
+    -------
+    The model, with ``embed``, ``forward``, ``embedding_size`` and ``on_gpu``.
+
+    Raises
+    ------
+    ValueError
+        If ``backend`` is unknown, if ``which="custom"`` is given without ``checkpoint_path``, or
+        for the reasons of ``get_model_config``.
+    NotImplementedError
+        For a backend or a device that is not available yet.
+    KeyError
+        If the checkpoint does not match the architecture.
+    """
+    if backend not in _loaders:
+        raise ValueError(f"Unknown backend {backend!r}, choose one among {BACKENDS}")
+
+    if checkpoint_path is None:
+        if which.lower() == "custom":
+            raise ValueError(
+                "Custom weights need a checkpoint_path: download them with "
+                "eclipse.fetcher.fetch_custom_weights"
+            )
+        checkpoint_path = get_checkpoint_path(which)
+
+    state_dict = load_checkpoint(checkpoint_path)["model"]
+    model = _loaders[backend](state_dict, which, config, gpu)
+
+    if verbose:
+        logger.info(f"Model state dict loaded from {checkpoint_path}")
+        logger.info("Running on the GPU" if model.on_gpu else "Running on the CPU")
+    return model
+
+
+def embed_streamlines(model, streamlines, chunk_dim=10000, verbose=False, workers=None):
+    """Embed streamlines with a model returned by ``load_model``.
+
+    Parameters
+    ----------
+    model
+        Any object with an ``embed`` method, ``embedding_size`` and ``on_gpu``.
+    streamlines : sequence of array_like of shape (n_points, 3)
+        A list or a dipy ``ArraySequence``.
+    chunk_dim : int, optional
+        Number of streamlines embedded at once; lower it if you run out of memory.
+    verbose : bool, optional
+        Show a progress bar over the chunks.
+    workers : int, optional
+        Number of threads that embed the chunks in parallel. Used only when greater than 1 and
+        the model runs on the CPU.
+
+    Returns
+    -------
+    np.ndarray of shape (len(streamlines), embedding_size)
+        The embeddings, in the order of the input.
+    """
+    check_embedding_params(chunk_dim, workers)
+    n_streamlines = len(streamlines)
+    if n_streamlines == 0:
+        return np.empty((0, model.embedding_size), dtype=np.float32)
+
+    n_chunks = math.ceil(n_streamlines / chunk_dim)
+    chunks = [streamlines[i * chunk_dim:(i + 1) * chunk_dim] for i in range(n_chunks)]
+    desc = f"Embedding data chunks (each chunk is {chunk_dim} streamlines)"
+
+    if workers is None or workers == 1 or model.on_gpu:
+        iterator = tqdm(chunks, desc=desc, dynamic_ncols=True) if verbose else chunks
+        embeddings = [model.embed(chunk) for chunk in iterator]
+    else:
+        with ThreadPoolExecutor(max_workers=workers) as executor:
+            results = executor.map(model.embed, chunks)  # keeps the order of the chunks
+            if verbose:
+                results = tqdm(results, total=n_chunks, desc=desc, dynamic_ncols=True)
+            embeddings = list(results)
+
+    return np.concatenate(embeddings, axis=0)
+
+
+def embed(
+    streamlines,
+    checkpoint_path=None,
+    which="latest",
+    config=None,
+    backend="webgpu",
+    gpu=None,
+    verbose=False,
+    chunk_dim=5000,
+    workers=None
+):
+    """Load ECLIPSE and embed streamlines.
+
+    The arguments are checked before the model is loaded, so mistakes fail fast. See
+    ``load_model`` for ``checkpoint_path``, ``which``, ``config``, ``backend``, ``gpu`` and
+    ``verbose``, and ``embed_streamlines`` for ``chunk_dim`` and ``workers``.
+
+    Returns
+    -------
+    np.ndarray of shape (len(streamlines), embedding_size)
+        The embeddings, in the order of the input.
+    """
+    check_embedding_params(chunk_dim, workers)
+    check_streamlines(streamlines)
+    if backend not in _loaders:
+        raise ValueError(f"Unknown backend {backend!r}, choose one among {BACKENDS}")
+
+    model = load_model(checkpoint_path, which, config, backend, gpu, verbose)
+    return embed_streamlines(model, streamlines, chunk_dim, verbose, workers)

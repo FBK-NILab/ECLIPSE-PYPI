@@ -36,7 +36,8 @@ def _activate_np(x, activation):
     )
 
 
-
+# Tested on a sample tractogram against the reference values.
+# The max difference was ~10^-5, compatible with rounding errors
 class ECLIPSE:
     """ECLIPSE in evaluation mode, on the CPU with NumPy.
 
