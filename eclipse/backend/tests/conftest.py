@@ -43,3 +43,18 @@ def make_state_dict():
 def random_state_dict():
     """Random weights for the latest released architecture."""
     return build_state_dict()
+
+
+@pytest.fixture(scope="session")
+def device():
+    """A WebGPU device: the most powerful GPU, or a software adapter (llvmpipe) when there is none.
+
+    Skips the test without ``wgpu`` or without any adapter.
+    """
+    pytest.importorskip("wgpu")
+    from eclipse.backend.wgpu import webgpu_device
+
+    try:
+        return webgpu_device(allow_software=True)
+    except RuntimeError as error:
+        pytest.skip(str(error))

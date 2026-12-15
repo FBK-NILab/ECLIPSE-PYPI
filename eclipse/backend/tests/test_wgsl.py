@@ -1,6 +1,7 @@
-"""Tests of the WGSL sources. They only build strings, so they need no GPU.
+"""Tests of the WGSL sources. They only build strings, so most of them need no GPU.
 
-The compilation of each source with ``wgpu`` is added with the WebGPU device (step 9a).
+The compilation tests use the ``device`` fixture of ``conftest.py``: they are skipped without
+``wgpu`` or without any WebGPU adapter, and run on a software one (llvmpipe) when there is no GPU.
 """
 
 import itertools
@@ -344,3 +345,64 @@ def test_pack_of_the_edgeconv_split():
     wt = packed[: cin * 2 * cout].reshape(cin, 2 * cout)
     np.testing.assert_array_equal(wt[:, :cout], w_self.T)
     np.testing.assert_array_equal(wt[:, cout:], w_nbr.T)
+
+
+# ----------------------------------------------------------------------------- compilation
+
+
+def compile_source(device, source):
+    """Compile the source and build its pipeline, as ``ECLIPSEWgpu`` does."""
+    module = device.create_shader_module(code=source)
+    device.create_compute_pipeline(layout="auto", compute={"module": module, "entry_point": "main"})
+
+
+def linear_cases():
+    """Every mode, activation and aggregation; the aggregation only matters for ``"aggr"``.
+
+    ``in_mode="node"`` with ``out_mode="aggr"`` is left out: one row has no edges to aggregate,
+    and its source uses ``y1``, which is not defined. The model never builds it.
+    """
+    for in_mode, out_mode, activation, cout in itertools.product(
+        IN_MODES, OUT_MODES, _ACTIVATIONS, (64, 20)
+    ):
+        if (in_mode, out_mode) == ("node", "aggr"):
+            continue
+        for aggr in AGGREGATIONS if out_mode == "aggr" else ("max",):
+            yield in_mode, out_mode, activation, aggr, cout
+
+
+@pytest.mark.parametrize("in_mode, out_mode, activation, aggr, cout", list(linear_cases()))
+def test_linear_compiles(device, in_mode, out_mode, activation, aggr, cout):
+    compile_source(device, _linear_source(
+        3, cout, activation=activation, in_mode=in_mode, out_mode=out_mode, aggr=aggr,
+    ))
+
+
+def test_linear_with_strides_and_offsets_compiles(device):
+    compile_source(device, _linear_source(
+        16, 20, activation="relu", in_mode="node", out_mode="node",
+        in_stride=48, in_offset=32, out_stride=100, out_offset=40,
+    ))
+    compile_source(device, _linear_source(
+        16, 20, activation="gelu", in_mode="pair", out_mode="aggr", aggr="mean",
+        out_stride=100, out_offset=40, pair_activation="leakyrelu",
+    ))
+
+
+@pytest.mark.parametrize("activation, aggr", list(itertools.product(_ACTIVATIONS, AGGREGATIONS)))
+def test_pair_source_compiles(device, activation, aggr):
+    compile_source(device, _pair_source(20, activation=activation, aggr=aggr,
+                                        out_stride=64, out_offset=44))
+
+
+@pytest.mark.parametrize("channels", [1, 32])
+def test_pool_source_compiles(device, channels):
+    compile_source(device, _pool_source(channels))
+
+
+def test_invalid_source_does_not_compile(device):
+    # the compilation tests would pass for nothing if wgpu accepted any source
+    wgpu = pytest.importorskip("wgpu")
+    source = _pool_source(32).replace("total +=", "unknown +=")
+    with pytest.raises(wgpu.GPUValidationError):
+        compile_source(device, source)

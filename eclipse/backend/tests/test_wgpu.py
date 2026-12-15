@@ -1,8 +1,9 @@
 """Tests of the WebGPU backend.
 
 The device tests use fake adapters and the batch helpers are plain functions, so they need no
-GPU and no ``wgpu``. The model tests use the ``device`` fixture: they are skipped without
-``wgpu`` or without any WebGPU adapter, and run on a software one (llvmpipe) when there is no GPU.
+GPU and no ``wgpu``. The model tests use the ``device`` fixture of ``conftest.py``: they are
+skipped without ``wgpu`` or without any WebGPU adapter, and run on a software one (llvmpipe) when
+there is no GPU.
 """
 
 import importlib.util
@@ -206,16 +207,6 @@ def test_max_nodes_below_one_raises():
     # checked before wgpu is imported, so no GPU is needed
     with pytest.raises(ValueError, match="max_nodes"):
         ECLIPSEWgpu(build_state_dict(), max_nodes=0)
-
-
-@pytest.fixture(scope="module")
-def device():
-    """A WebGPU device: the most powerful GPU, or a software adapter when there is none."""
-    pytest.importorskip("wgpu")
-    try:
-        return webgpu_device(allow_software=True)
-    except RuntimeError as error:
-        pytest.skip(str(error))
 
 
 def random_streamlines(lengths, seed=0):
