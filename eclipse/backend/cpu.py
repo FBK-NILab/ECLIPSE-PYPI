@@ -1,3 +1,12 @@
+"""ECLIPSE on the CPU, with NumPy only.
+
+How each architecture connects its blocks is kept in two registries, ``_encoders`` and
+``_decoders``, with the same keys as ``_architectures`` in ``_common.py``. An encoder or a
+decoder is a function ``f(model, x, flags)``: it takes the model, its input (the points for an
+encoder, the per-point embeddings for a decoder) and the flags of ``_graph``. Add a pair when a
+release adds an architecture; a release that only changes the layer sizes reuses an existing one.
+"""
+
 import math
 
 import numpy as np
@@ -37,8 +46,6 @@ def _activate_np(x, activation):
     )
 
 
-# Tested on a sample tractogram against the reference values.
-# The max difference was ~10^-5, compatible with rounding errors
 class ECLIPSE:
     """ECLIPSE in evaluation mode, on the CPU with NumPy.
 
@@ -179,7 +186,6 @@ class ECLIPSE:
 
         Takes the output of ``_graph``.
         """
-        # offsets is unused: same signature as _embed, so both take *_graph(streamlines)
         return self._decode(self, self._encode(self, points, flags), flags)
 
 
@@ -218,9 +224,6 @@ def _decode_icpr_2026(model, nodes, flags):
     return model._edgeconv(x, model.layers["conv4"], flags)
 
 
-# How each architecture connects its blocks, with the same keys as _architectures in
-# _common.py. A function takes the model, its input and the flags of _graph. Add a pair when a
-# release adds an architecture; a release that only changes sizes reuses an existing one.
 _encoders = {
     "icpr_2026": _encode_icpr_2026,
 }

@@ -8,6 +8,21 @@ The model is a list of GPU passes (a *program*), built once at construction by t
 ``_encoders`` and ``_decoders``, as in ``eclipse.backend.cpu``. The passes read and write named
 buffers of float32 rows, one row per point; the buffers are allocated on the first call and
 grow when a larger batch comes.
+
+How each architecture connects its blocks on the GPU is kept in two registries, ``_encoders``
+and ``_decoders``, with the same keys as ``_architectures`` in ``_common.py`` and as the
+registries of ``cpu.py``. An encoder or a decoder is a function ``f(model, src)``: it takes the
+model and the name of its input buffer, declares the buffers it writes (``model._buffer``), and
+returns its passes and the name of its output buffer. The output has ``embedding_size`` floats
+per point for an encoder and ``input_size`` for a decoder. The embedding of a streamline is the
+mean of the encoder output over its points. Add a pair when a release adds an architecture; a
+release that only changes the layer sizes reuses an existing one.
+
+Notes:
+    MAX_GROUPS: maximum number of workgroups along one dimension of a dispatch
+    DEFAULT_MAX_NODES: points processed in one pass by default
+    _U32_LIMIT: the shaders index the buffers with u32
+
 """
 
 import struct
@@ -25,9 +40,9 @@ from ._common import (
 )
 from ._wgsl import _linear_source, _pair_source, _pool_source, pack
 
-MAX_GROUPS = 65535  # maximum number of workgroups along one dimension of a dispatch
-DEFAULT_MAX_NODES = 1 << 17  # points processed in one pass by default
-_U32_LIMIT = 2**32 - 1  # the shaders index the buffers with u32
+MAX_GROUPS = 65535
+DEFAULT_MAX_NODES = 1 << 17
+_U32_LIMIT = 2**32 - 1
 
 
 # ----------------------------------------------------------------------------- devices
@@ -254,9 +269,9 @@ class ECLIPSEWgpu:
         self.device = device if device is not None else webgpu_device()
         self.max_nodes = max_nodes
 
-        self._pipelines = {}  # compiled shaders, by source
-        self._constants = {}  # weights on the GPU, by name ("conv1.split", "lin1.0", ...)
-        self._widths = {"points": self.input_size}  # floats per point of each buffer
+        self._pipelines = {}
+        self._constants = {}
+        self._widths = {"points": self.input_size}
         self._build(architecture)
 
         limits = self.device.limits
@@ -264,7 +279,7 @@ class ECLIPSEWgpu:
         self._node_limit, self._hard_limit = _node_limits(
             max_nodes, buffer_limit, max(self._widths.values())
         )
-        self._capacity = (0, 0)  # points and streamlines the buffers can hold
+        self._capacity = (0, 0)
         self._buffers = {}
         self._groups = {}
         self._released = False
@@ -418,7 +433,6 @@ class ECLIPSEWgpu:
         prev = self._constant(f"{name}.prev", np.concatenate([first.scale, first.shift]))
         ab = self._scratch("ab", 2 * cout)
 
-        # The activation and the BatchNorm of the split layer are applied by the next pass
         ops = [self._linear_op(split, cin, 2 * cout, src, ab, "node", "node", activation=None,
                                in_stride=self._widths[src], in_offset=in_offset,
                                out_stride=2 * cout)]
@@ -465,7 +479,7 @@ class ECLIPSEWgpu:
         self._buffers["params"] = self.device.create_buffer(
             size=16, usage=usage.UNIFORM | usage.COPY_DST
         )
-        self._groups = {}  # they bind the old buffers
+        self._groups = {}
         self._capacity = (n_nodes, n_lines)
 
 
@@ -513,7 +527,6 @@ class ECLIPSEWgpu:
                                struct.pack("IIII", n_nodes, n_lines, 0, 0))
             queue.write_buffer(self._buffers["points"], 0, points)
             queue.write_buffer(self._buffers["nbr"], 0, flags)
-            # _graph gives int64 offsets, for the CPU; the shaders read u32
             queue.write_buffer(self._buffers["offsets"], 0, offsets.astype(np.uint32))
 
             encoder = self.device.create_command_encoder()
@@ -606,11 +619,6 @@ def _decode_icpr_2026(model, src):
     return ops, rec
 
 
-# How each architecture connects its blocks on the GPU, with the same keys as _architectures in
-# _common.py and as _encoders and _decoders in cpu.py. A function takes the model and the name of
-# its input buffer, declares the buffers it writes (model._buffer), and returns its passes and
-# the name of its output buffer: embedding_size floats per point for an encoder, input_size for
-# a decoder. The embedding of a streamline is the mean of the encoder output over its points.
 _encoders = {
     "icpr_2026": _encode_icpr_2026,
 }

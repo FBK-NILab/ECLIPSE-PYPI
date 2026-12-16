@@ -37,6 +37,11 @@ each neighbour.
 
 Activations and aggregations are chosen by name, among ``_ACTIVATIONS`` and ``_AGGREGATIONS``;
 any other name raises ``ValueError``.
+
+Notes:
+    Uniform parameters and index of the thread, shared by every shader. The workgroups are laid out
+    on a 2D grid (x, y), and z is the block of output channels of `_linear_source`.
+
 """
 
 import numpy as np
@@ -99,8 +104,6 @@ def _activation_functions(body):
 
 # ----------------------------------------------------------------------------- shaders
 
-# Uniform parameters and index of the thread, shared by every shader. The workgroups are laid out
-# on a 2D grid (x, y), and z is the block of output channels of `_linear_source`.
 _HEADER = f"""
 struct Params {{ n_nodes : u32, n_lines : u32, pad0 : u32, pad1 : u32 }};
 @group(0) @binding(0) var<uniform> params : Params;
@@ -109,8 +112,6 @@ fn thread_index(wid : vec3<u32>, nwg : vec3<u32>, lid : u32) -> u32 {{
 }}
 """
 
-# Entry point of every shader: `wid` is the workgroup, `nwg` the size of the grid and `lid` the
-# thread within its workgroup.
 _ENTRY = (
     f'@compute @workgroup_size({WORKGROUP_SIZE}, 1, 1)\n'
     'fn main(@builtin(workgroup_id) wid : vec3<u32>,\n'
@@ -230,7 +231,7 @@ def _linear_source(cin, cout, *, activation, in_mode, out_mode, aggr='max',
 
     rows = 1 if in_mode == 'node' else 2
     coutp = BLOCK * -(-cout // BLOCK)
-    tail = cin * coutp // 4  # bias, scale and shift follow the weights
+    tail = cin * coutp // 4
     in_stride = in_stride if in_stride is not None else (2 * cin if in_mode == 'pair' else cin)
     out_stride = out_stride if out_stride is not None else cout
     needs_nbr = in_mode == 'pair' or out_mode == 'aggr'

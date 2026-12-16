@@ -19,6 +19,20 @@ To add a release, add its configuration to ``_released_configs`` with the same k
 ``eclipse.fetcher._released_checkpoints``, and update ``LATEST`` in both modules. Its
 ``"architecture"`` names a function of ``_architectures``: reuse an existing one if only the
 values change, or write a new one if the blocks change.
+
+The blocks have the following structure:
+    - name: e.g. "conv1"
+    - kind: "edgeconv" (an MLP applied to [x_i, x_j - x_i], then aggregated) or "mlp"
+        (layers of Linear -> activation -> BatchNorm applied to each row). "linear" is
+        reserved for a plain Linear layer, without activation or BatchNorm.
+    - prefix: its name in the state dict, e.g. "conv1.nn"
+    - channels: input size followed by the output size of each of its layers
+    - batch_norm: whether its layers have a BatchNorm
+
+
+Note: For computational reasons, one layer of the MLP is computed as: activation(x @ weight.T + bias) * scale + shift
+      through a Dense tuple
+
 """
 
 import logging
@@ -26,18 +40,16 @@ from collections import namedtuple
 
 import numpy as np
 
-# Architecture of each released checkpoint. Add new releases here, and update LATEST when
-# needed. Keys must match eclipse.fetcher._released_checkpoints.
 _released_configs = {
     "icpr_2026": {
-        "input_size": 3,  # x, y and z of each point
+        "input_size": 3,
         "hidden_dims_ec": [64, 64, 64],
         "hidden_dims_dec": [128],
         "embedding_size": 32,
         "aggr": "max",
         "batch_norm": True,
         "activation": "relu",
-        "architecture": "icpr_2026",  # key of _architectures
+        "architecture": "icpr_2026"
     },
 }
 LATEST = "icpr_2026"
@@ -45,25 +57,16 @@ LATEST = "icpr_2026"
 _available_config_keys = [*_released_configs, "latest", "custom"]
 _CONFIG_FIELDS = set(_released_configs[LATEST])
 
-BN_EPS = 1e-5  # the default eps of torch.nn.BatchNorm1d
-LEAKY_SLOPE = 0.2  # negative slope of the LeakyReLU used in training
+BN_EPS = 1e-5
+LEAKY_SLOPE = 0.2
 WORKGROUP_SIZE = 64
 BLOCK = 16
 
 _ACTIVATIONS = ("relu", "leakyrelu", "gelu", None)
 _AGGREGATIONS = ("max", "mean", "add", "sum")
 
-# A block of the model:
-# - name: e.g. "conv1"
-# - kind: "edgeconv" (an MLP applied to [x_i, x_j - x_i], then aggregated) or "mlp"
-#   (layers of Linear -> activation -> BatchNorm applied to each row). "linear" is
-#   reserved for a plain Linear layer, without activation or BatchNorm.
-# - prefix: its name in the state dict, e.g. "conv1.nn"
-# - channels: input size followed by the output size of each of its layers
-# - batch_norm: whether its layers have a BatchNorm
 Block = namedtuple("Block", ["name", "kind", "prefix", "channels", "batch_norm"])
 
-# One layer, ready to be computed as: activation(x @ weight.T + bias) * scale + shift
 Dense = namedtuple("Dense", ["weight", "bias", "scale", "shift"])
 
 
@@ -114,7 +117,7 @@ def get_model_config(which="latest", config=None):
     elif which == "custom":
         if config is None:
             raise ValueError("When 'which' is set to custom the 'config' parameter is required")
-        config = dict(config)  # do not change the caller's dict
+        config = dict(config)
         if isinstance(config.get("activation"), str):
             config["activation"] = config["activation"].lower()
         _check_config(config)
@@ -123,7 +126,6 @@ def get_model_config(which="latest", config=None):
             f"The only configurations available are {_available_config_keys}, you passed {which}"
         )
 
-    # Copy the lists too, so the released configurations cannot be changed by mistake
     return {k: list(v) if isinstance(v, list) else v for k, v in config.items()}
 
 
@@ -150,7 +152,14 @@ def _check_config(config):
 
 
 def _icpr_2026_blocks(config):
-    """Blocks of the architecture released for ICPR 2026, as in the original PyTorch model."""
+    """
+        Blocks of the architecture released for ICPR 2026, as in the original PyTorch model.
+
+        Note:
+            In this architecture, hidden_dims_ec[:-1:-1] is a typo for [-2::-1], but it is always empty, so conv4 has a
+            single layer. The weights of ICPR 2026 were trained like this: do not change it here.
+
+    """
     input_size = config["input_size"]
     hidden_dims_ec = config["hidden_dims_ec"]
     hidden_dims_dec = config["hidden_dims_dec"]
@@ -159,14 +168,10 @@ def _icpr_2026_blocks(config):
 
     enc_ec = [2 * input_size] + hidden_dims_ec
     enc_dec = [enc_ec[-1] * 2] + hidden_dims_dec
-    latent = hidden_dims_ec[-1] + hidden_dims_dec[-1]  # conv1 and conv2 side by side
+    latent = hidden_dims_ec[-1] + hidden_dims_dec[-1]
     dec_dec = [latent * 2] + hidden_dims_dec[::-1] + [enc_ec[-1]]
-    # hidden_dims_ec[:-1:-1] is a typo for [-2::-1], but it is always empty, so conv4 has a
-    # single layer. The weights of ICPR 2026 were trained like this: do not change it here.
-    # A release that fixes it needs a new architecture function.
     dec_ec = [2 * dec_dec[-1]] + hidden_dims_ec[:-1:-1] + [input_size]
 
-    # lin1 and lin2 always have BatchNorm, as in the PyTorch model
     return (
         Block("conv1", "edgeconv", "conv1.nn", enc_ec, batch_norm),
         Block("conv2", "edgeconv", "conv2.nn", enc_dec, batch_norm),
@@ -177,8 +182,6 @@ def _icpr_2026_blocks(config):
     )
 
 
-# Functions that turn a configuration into the blocks of the model. Add one when a release
-# changes the blocks, and name it in the "architecture" of its configuration.
 _architectures = {
     "icpr_2026": _icpr_2026_blocks,
 }
@@ -285,7 +288,7 @@ def fold_mlp(state_dict, prefix, channels, activation="relu", batch_norm=True):
             beta = np.asarray(state_dict.pop(f"{q}.bias"), dtype=np.float32)
             mean = np.asarray(state_dict.pop(f"{q}.running_mean"), dtype=np.float32)
             var = np.asarray(state_dict.pop(f"{q}.running_var"), dtype=np.float32)
-            state_dict.pop(f"{q}.num_batches_tracked", None)  # only used in training
+            state_dict.pop(f"{q}.num_batches_tracked", None)
             scale = (gamma / np.sqrt(var + BN_EPS)).astype(np.float32)
             shift = (beta - mean * scale).astype(np.float32)
         else:
