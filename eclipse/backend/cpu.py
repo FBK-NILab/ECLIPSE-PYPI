@@ -17,6 +17,7 @@ from ._common import (
     _graph,
     fold_weights,
     get_model_config,
+    split_first,
 )
 
 
@@ -127,10 +128,9 @@ class ECLIPSE:
         np.ndarray of shape (N, out), float32
         """
         first = layers[0]
-        cin = x.shape[1]
-        wa, wb = first.weight[:, :cin], first.weight[:, cin:]
-        a = x @ (wa - wb).T + first.bias
-        b = x @ wb.T
+        w_self, w_nbr = split_first(first)
+        a = x @ w_self.T + first.bias
+        b = x @ w_nbr.T
         index = np.arange(len(x))
         valid = [(flags & 1) != 0, (flags & 2) != 0]
         messages = []

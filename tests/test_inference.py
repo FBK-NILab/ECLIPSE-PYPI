@@ -1,4 +1,5 @@
 import collections
+import importlib.util
 import logging
 import pickle
 import threading
@@ -19,6 +20,8 @@ from eclipse.inference import (
     embed_streamlines,
     load_model,
 )
+
+HAVE_WGPU = importlib.util.find_spec("wgpu") is not None
 
 # ---------------------------------------------------------------- helpers
 
@@ -252,11 +255,34 @@ def test_load_model_not_a_checkpoint(tmp_path):
         load_model(path)
 
 
-def test_load_model_not_available_yet(checkpoint):
-    with pytest.raises(NotImplementedError, match="WebGPU"):
-        load_model(checkpoint[0], gpu=0)
+def test_load_model_torch_not_available_yet(checkpoint):
     with pytest.raises(NotImplementedError, match="torch"):
         load_model(checkpoint[0], backend="torch")
+
+
+@pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
+def test_load_model_gpu_without_wgpu_raises(checkpoint):
+    with pytest.raises(ImportError, match=r"eclipse-tractography\[webgpu\]"):
+        load_model(checkpoint[0], gpu=0)
+
+
+def test_load_model_on_the_gpu(checkpoint):
+    pytest.importorskip("wgpu")
+    from eclipse.backend.wgpu import ECLIPSEWgpu, list_webgpu_adapters
+
+    if not list_webgpu_adapters():
+        pytest.skip("no WebGPU compatible GPU")
+    path, state_dict = checkpoint
+    model = load_model(path, gpu=0)
+    assert isinstance(model, ECLIPSEWgpu) and model.on_gpu
+    streamlines = [np.random.default_rng(0).normal(size=(n, 3)).astype(np.float32) for n in (5, 0, 40)]
+    np.testing.assert_allclose(model.embed(streamlines), ECLIPSE(state_dict).embed(streamlines),
+                               atol=1e-4)
+
+
+def test_load_model_cpu_backend_with_gpu_raises(checkpoint):
+    with pytest.raises(ValueError, match="'cpu' backend"):
+        load_model(checkpoint[0], backend="cpu", gpu=0)
 
 
 def test_load_model_wrong_architecture(tmp_path):
@@ -275,6 +301,33 @@ def test_load_model_matches_the_cpu_model(checkpoint):
     streamlines = make_streamlines(5)
     np.testing.assert_array_equal(
         model.embed(streamlines), ECLIPSE(state_dict).embed(streamlines)
+    )
+
+
+def test_load_model_cpu_backend_matches_webgpu_on_cpu(checkpoint):
+    path = checkpoint[0]
+    model = load_model(path, backend="cpu")
+    assert isinstance(model, ECLIPSE)
+    assert not model.on_gpu
+
+    streamlines = make_streamlines(5)
+    np.testing.assert_array_equal(
+        model.embed(streamlines), load_model(path, backend="webgpu").embed(streamlines)
+    )
+
+
+def test_unknown_backend_message_lists_cpu(checkpoint):
+    with pytest.raises(ValueError, match="'cpu'"):
+        load_model(checkpoint[0], backend="onnx")
+
+
+def test_embed_cpu_backend(checkpoint):
+    path, state_dict = checkpoint
+    streamlines = make_streamlines(7)
+    np.testing.assert_allclose(
+        embed(streamlines, checkpoint_path=path, backend="cpu", chunk_dim=3, workers=2),
+        ECLIPSE(state_dict).embed(streamlines),
+        atol=1e-5,
     )
 
 
