@@ -234,6 +234,33 @@ def embed(
     return embed_streamlines(model, streamlines, chunk_dim, verbose, workers)
 
 
+_REFERENCE_NOT_NEEDED = ("trk", "trx")
+
+
+def check_reference(tractogram_path, reference):
+    """Check that a reference image is given when the tractogram format needs one.
+
+    Raises
+    ------
+    ValueError
+        If ``reference`` is ``"same"`` and the tractogram is not a ``.trk`` or ``.trx`` file,
+        whose header holds the space of the streamlines.
+    """
+    extension = os.path.basename(tractogram_path).split(".")[-1]
+    if extension not in _REFERENCE_NOT_NEEDED and reference == "same":
+        raise ValueError(
+            f"Reference can be set to 'same' only when using tractograms files with "
+            f"{list(_REFERENCE_NOT_NEEDED)} extensions. Other tractogram formats require the path "
+            "of the corresponding T1 image as a reference to load."
+        )
+
+
+def get_output_path(tractogram_path, out_path):
+    """Path of the file that ``embed_tractogram`` writes: ``<out_path>/<stem>_with_embeddings.trx``."""
+    stem = os.path.splitext(os.path.basename(tractogram_path))[0]
+    return os.path.join(out_path, stem + "_with_embeddings.trx")
+
+
 def embed_tractogram(
     tractogram_path,
     reference='same',
@@ -251,18 +278,9 @@ def embed_tractogram(
     check_embedding_params(chunk_dim, workers)
     if backend not in _loaders:
         raise ValueError(f"Unknown backend {backend!r}, choose one among {BACKENDS}")
+    check_reference(tractogram_path, reference)
 
-    _reference_not_needed = ['trk', 'trx']
-
-    tractogram_fn = os.path.basename(tractogram_path)
-    tractogram_extension = tractogram_fn.split('.')[-1]
-
-    if tractogram_extension not in _reference_not_needed and reference == 'same':
-        raise ValueError(f"Reference can be set to 'same' only when using tractograms files with {_reference_not_needed} extensions. "
-                         "Other tractogram formats require the path of the corresponding T1 image as a reference to load.")
-
-    new_name = os.path.splitext(tractogram_fn)[0] + '_with_embeddings.trx'
-    full_out_path = os.path.join(out_path, new_name)
+    full_out_path = get_output_path(tractogram_path, out_path)
 
     sft = load_tractogram(tractogram_path, reference)
     check_streamlines(sft.streamlines)
