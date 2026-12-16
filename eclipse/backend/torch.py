@@ -19,6 +19,13 @@ Differences with the original:
 
 The absolute ``import torch`` below imports PyTorch, not this module: never run this file as a
 script, which would put its folder on ``sys.path``.
+
+Notes:
+    How each architecture connects its blocks is in ``_encoders`` and
+    ``_decoders``, with the same keys as ``_architectures`` in ``_common.py``.
+    A function takes the network, its input and the edge index. Add a pair when a
+    release adds an architecture; a release that only changes the layer sizes reuses an existing one.
+
 """
 
 import numpy as np
@@ -126,7 +133,7 @@ def _edge_index(flags):
     -------
     np.ndarray of shape (2, n_edges), int64
     """
-    first = np.flatnonzero(flags & 2)  # the points with a next point
+    first = np.flatnonzero(flags & 2)
     second = first + 1
     return np.stack([np.concatenate([first, second]), np.concatenate([second, first])])
 
@@ -280,8 +287,6 @@ def _decode_icpr_2026(network, nodes, edge_index):
     return network.conv4(x, edge_index)
 
 
-# How each architecture connects its blocks, with the same keys as _architectures in
-# _common.py and as in cpu.py. A function takes the network, its input and the edge index.
 _encoders = {
     "icpr_2026": _encode_icpr_2026,
 }
