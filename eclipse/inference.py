@@ -11,6 +11,9 @@ Examples
 >>> model = load_model()
 >>> first = embed_streamlines(model, streamlines_1)
 >>> second = embed_streamlines(model, streamlines_2, workers=4)
+
+Each backend has a loader in ``_loaders``: a function ``loader(state_dict, which, config, gpu)``
+that returns the model. Add one there to add a backend to ``load_model``.
 """
 
 import math
@@ -65,6 +68,7 @@ def check_streamlines(streamlines):
 
 
 def _load_numpy(state_dict, which, config, gpu):
+    """Loader of the ``"cpu"`` and ``"webgpu"`` backends: the NumPy model, ``cpu.ECLIPSE``."""
     if gpu is not None:
         raise NotImplementedError("The WebGPU backend is not available yet: use gpu=None")
     from .backend.cpu import ECLIPSE
@@ -73,10 +77,10 @@ def _load_numpy(state_dict, which, config, gpu):
 
 
 def _load_torch(state_dict, which, config, gpu):
+    """Loader of the ``"torch"`` backend."""
     raise NotImplementedError("The torch backend is not available yet")
 
 
-# One loader per backend: a loader takes (state_dict, which, config, gpu) and returns the model.
 _loaders = { "cpu": _load_numpy, "webgpu": _load_numpy, "torch": _load_torch}
 
 
@@ -155,7 +159,8 @@ def embed_streamlines(model, streamlines, chunk_dim=10000, verbose=False, worker
         Show a progress bar over the chunks.
     workers : int, optional
         Number of threads that embed the chunks in parallel. Used only when greater than 1 and
-        the model runs on the CPU.
+        the model runs on the CPU. The embeddings keep the order of the chunks whatever order
+        the threads finish in.
 
     Returns
     -------
@@ -176,7 +181,7 @@ def embed_streamlines(model, streamlines, chunk_dim=10000, verbose=False, worker
         embeddings = [model.embed(chunk) for chunk in iterator]
     else:
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            results = executor.map(model.embed, chunks)  # keeps the order of the chunks
+            results = executor.map(model.embed, chunks)
             if verbose:
                 results = tqdm(results, total=n_chunks, desc=desc, dynamic_ncols=True)
             embeddings = list(results)
