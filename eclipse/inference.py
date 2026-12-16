@@ -234,6 +234,10 @@ def embed_tractogram(
     workers=None
 ):
 
+    check_embedding_params(chunk_dim, workers)
+    if backend not in _loaders:
+        raise ValueError(f"Unknown backend {backend!r}, choose one among {BACKENDS}")
+
     _reference_not_needed = ['trk', 'trx']
 
     tractogram_fn = os.path.basename(tractogram_path)
@@ -243,15 +247,12 @@ def embed_tractogram(
         raise ValueError(f"Reference can be set to 'same' only when using tractograms files with {_reference_not_needed} extensions. "
                          "Other tractogram formats require the path of the corresponding T1 image as a reference to load.")
 
-
-    if not os.path.exists(out_path):
-        os.makedirs(out_path)
-
-    full_extension = '.' + tractogram_extension
-    new_name = tractogram_fn.replace(full_extension, '_with_embeddings.trx')
+    new_name = os.path.splitext(tractogram_fn)[0] + '_with_embeddings.trx'
     full_out_path = os.path.join(out_path, new_name)
 
     sft = load_tractogram(tractogram_path, reference)
+    check_streamlines(sft.streamlines)
+
     data_per_point = sft.data_per_point
     data_per_streamline = sft.data_per_streamline
 
@@ -260,4 +261,8 @@ def embed_tractogram(
 
     new_sft = StatefulTractogram.from_sft(sft.streamlines, sft, data_per_point=data_per_point, data_per_streamline=data_per_streamline)
 
+    if not os.path.exists(out_path):
+        os.makedirs(out_path)
+
     save_tractogram(new_sft, full_out_path)
+    return new_sft
