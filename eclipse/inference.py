@@ -14,9 +14,12 @@ Examples
 """
 
 import math
+import os
 from concurrent.futures import ThreadPoolExecutor
 
 import numpy as np
+from dipy.io.stateful_tractogram import StatefulTractogram
+from dipy.io.streamline import load_tractogram, save_tractogram
 from dipy.utils.logging import get_logger
 from tqdm import tqdm
 
@@ -210,3 +213,46 @@ def embed(
 
     model = load_model(checkpoint_path, which, config, backend, gpu, verbose)
     return embed_streamlines(model, streamlines, chunk_dim, verbose, workers)
+
+
+def embed_tractogram(
+    tractogram_path,
+    reference='same',
+    out_path='results',
+    checkpoint_path=None,
+    which='latest',
+    config=None,
+    backend='webgpu',
+    gpu=None,
+    verbose=False,
+    chunk_dim=5000,
+    workers=None
+):
+
+    _reference_not_needed = ['trk', 'trx']
+
+    tractogram_fn = os.path.basename(tractogram_path)
+    tractogram_extension = tractogram_fn.split('.')[-1]
+
+    if tractogram_extension not in _reference_not_needed and reference == 'same':
+        raise ValueError(f"Reference can be set to 'same' only when using tractograms files with {_reference_not_needed} extensions. "
+                         "Other tractogram formats require the path of the corresponding T1 image as a reference to load.")
+
+
+    if not os.path.exists(out_path):
+        os.makedirs(out_path)
+
+    full_extension = '.' + tractogram_extension
+    new_name = tractogram_fn.replace(full_extension, '_with_embeddings.trx')
+    full_out_path = os.path.join(out_path, new_name)
+
+    sft = load_tractogram(tractogram_path, reference)
+    data_per_point = sft.data_per_point
+    data_per_streamline = sft.data_per_streamline
+
+    embeddings = embed(sft.streamlines, checkpoint_path, which, config, backend, gpu, verbose, chunk_dim, workers)
+    data_per_streamline['embeddings'] = embeddings
+
+    new_sft = StatefulTractogram.from_sft(sft.streamlines, sft, data_per_point=data_per_point, data_per_streamline=data_per_streamline)
+
+    save_tractogram(new_sft, full_out_path)
