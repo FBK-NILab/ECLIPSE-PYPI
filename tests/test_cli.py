@@ -1,0 +1,274 @@
+import subprocess
+import sys
+from pathlib import Path
+
+import nibabel as nib
+import numpy as np
+import pytest
+from dipy.io.streamline import load_tractogram
+
+from eclipse.backend import _common
+from eclipse.backend.cpu import ECLIPSE
+from eclipse.backend.tests.conftest import build_state_dict
+from eclipse.cli import build_parser, main
+from tests.test_inference import write_checkpoint
+from tests.test_tractogram import write_tractogram
+
+ROOT = Path(__file__).resolve().parents[1]
+EMBEDDING_SIZE = _common.get_model_config("latest")["embedding_size"]
+OUTPUT = "bundle_with_embeddings.trx"
+
+# ---------------------------------------------------------------- helpers
+
+
+@pytest.fixture
+def checkpoint(tmp_path):
+    """Path of a checkpoint with random weights for the latest architecture, and the weights."""
+    state_dict = build_state_dict()
+    path = tmp_path / "model.pth.tar"
+    write_checkpoint(path, {"epoch": 1, "model": state_dict})
+    return path, state_dict
+
+
+@pytest.fixture
+def reference(tmp_path):
+    """A small NIfTI image, with voxels of 2 mm, to use as reference."""
+    affine = np.diag([2.0, 2.0, 2.0, 1.0])
+    affine[:3, 3] = [-10, -12, -8]
+    path = tmp_path / "t1.nii.gz"
+    nib.save(nib.Nifti1Image(np.zeros((12, 14, 10), dtype=np.float32), affine), path)
+    return path
+
+
+def run_cli(*args, answer=None):
+    """Run ``python -m eclipse.cli`` in a subprocess, writing ``answer`` to its stdin."""
+    return subprocess.run(
+        [sys.executable, "-m", "eclipse.cli", *map(str, args)],
+        input=answer,
+        check=False,
+        capture_output=True,
+        text=True,
+        cwd=ROOT,
+        timeout=120,
+    )
+
+
+def assert_usage_error(capsys, argv, match):
+    """main(argv) exits with code 2 and prints ``match`` in the usage error."""
+    with pytest.raises(SystemExit) as info:
+        main([str(arg) for arg in argv])
+    assert info.value.code == 2
+    err = capsys.readouterr().err
+    assert "eclipse-embed: error:" in err
+    assert match in err
+
+
+# ---------------------------------------------------------------- parser
+
+
+def test_defaults():
+    args = build_parser().parse_args(["bundle.trk", "out"])
+    assert vars(args) == {
+        "data_path": "bundle.trk",
+        "out_path": "out",
+        "which": "latest",
+        "checkpoint_path": None,
+        "reference": "same",
+        "gpu": None,
+        "backend": "webgpu",
+        "chunk_dim": 10000,
+        "workers": None,
+        "auto_yes": False,
+        "verbose": False,
+    }
+
+
+def test_all_options():
+    args = build_parser().parse_args([
+        "bundle.tck", "out", "--which", "icpr_2026", "--checkpoint-path", "model.pth.tar",
+        "--reference", "t1.nii.gz", "--gpu", "1", "--backend", "torch", "--chunk-dim", "50",
+        "--workers", "4", "-y", "-v",
+    ])
+    assert vars(args) == {
+        "data_path": "bundle.tck",
+        "out_path": "out",
+        "which": "icpr_2026",
+        "checkpoint_path": "model.pth.tar",
+        "reference": "t1.nii.gz",
+        "gpu": 1,
+        "backend": "torch",
+        "chunk_dim": 50,
+        "workers": 4,
+        "auto_yes": True,
+        "verbose": True,
+    }
+
+
+def test_cuda_is_an_alias_of_gpu():
+    assert build_parser().parse_args(["bundle.trk", "out", "--cuda", "2"]).gpu == 2
+
+
+@pytest.mark.parametrize(
+    "argv, match",
+    [
+        ([], "the following arguments are required: data_path, out_path"),
+        (["bundle.trk"], "the following arguments are required: out_path"),
+        (["bundle.trk", "out", "--backend", "onnx"], "invalid choice: 'onnx'"),
+        (["bundle.trk", "out", "--gpu", "first"], "invalid int value: 'first'"),
+        (["bundle.trk", "out", "--chunk-dim", "1.5"], "invalid int value: '1.5'"),
+        (["bundle.trk", "out", "--workers", "many"], "invalid int value: 'many'"),
+    ],
+)
+def test_parser_errors(capsys, argv, match):
+    assert_usage_error(capsys, argv, match)
+
+
+def test_help(capsys):
+    with pytest.raises(SystemExit) as info:
+        main(["--help"])
+    assert info.value.code == 0
+    out = capsys.readouterr().out
+    assert out.startswith("usage: eclipse-embed")
+    for option in ("--which", "--checkpoint-path", "--reference", "--gpu", "--cuda",
+                   "--backend", "--chunk-dim", "--workers", "-y", "-v"):
+        assert option in out
+
+
+# ---------------------------------------------------------------- checks before loading
+# The checkpoint does not exist: each error must come before it is read, and before the
+# output folder is created.
+
+
+@pytest.fixture
+def missing_checkpoint(tmp_path):
+    return tmp_path / "missing.pth.tar"
+
+
+def test_missing_data_path(tmp_path, capsys, missing_checkpoint):
+    out = tmp_path / "out"
+    assert_usage_error(
+        capsys,
+        [tmp_path / "missing.trk", out, "--checkpoint-path", missing_checkpoint],
+        "does not exist",
+    )
+    assert not out.exists()
+
+
+def test_data_path_is_a_folder(tmp_path, capsys, missing_checkpoint):
+    out = tmp_path / "out"
+    assert_usage_error(capsys, [tmp_path, out, "--checkpoint-path", missing_checkpoint],
+                       "is a folder")
+    assert not out.exists()
+
+
+@pytest.mark.parametrize(
+    "option, match",
+    [(["--chunk-dim", "0"], "chunk_dim"), (["--chunk-dim", "-3"], "chunk_dim"),
+     (["--workers", "0"], "workers")],
+)
+def test_invalid_embedding_params(tmp_path, reference, capsys, missing_checkpoint, option, match):
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    out = tmp_path / "out"
+    assert_usage_error(capsys, [tractogram, out, "--checkpoint-path", missing_checkpoint, *option],
+                       match)
+    assert not out.exists()
+
+
+def test_tck_without_reference(tmp_path, reference, capsys, missing_checkpoint):
+    tractogram = write_tractogram(tmp_path, reference, "tck")
+    out = tmp_path / "out"
+    assert_usage_error(capsys, [tractogram, out, "--checkpoint-path", missing_checkpoint],
+                       "Reference")
+    assert not out.exists()
+
+
+# ---------------------------------------------------------------- runs
+
+
+@pytest.mark.parametrize("ext", ["trk", "trx", "tck"])
+def test_end_to_end(tmp_path, reference, checkpoint, ext):
+    path, state_dict = checkpoint
+    tractogram = write_tractogram(tmp_path, reference, ext)
+    ref = str(reference) if ext == "tck" else "same"
+    out = tmp_path / "out" / "nested"
+    argv = [tractogram, out, "--checkpoint-path", path, "--chunk-dim", "2"]
+    if ext == "tck":
+        argv += ["--reference", reference]
+
+    assert main([str(arg) for arg in argv]) is None
+
+    assert sorted(p.name for p in out.iterdir()) == [OUTPUT]
+    sft_out = load_tractogram(str(out / OUTPUT), "same")
+    expected = ECLIPSE(state_dict).embed(load_tractogram(str(tractogram), ref).streamlines)
+    np.testing.assert_allclose(sft_out.data_per_streamline["embeddings"], expected,
+                               rtol=1e-5, atol=1e-5)
+
+
+def test_workers_and_verbose(tmp_path, reference, checkpoint, capsys):
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    out = tmp_path / "out"
+    main([str(tractogram), str(out), "--checkpoint-path", str(checkpoint[0]),
+          "--chunk-dim", "2", "--workers", "3", "-v"])
+    assert (out / OUTPUT).is_file()
+    assert "Embedding data chunks" in capsys.readouterr().err  # the progress bar
+
+
+def test_yes_overwrites_without_asking(tmp_path, reference, checkpoint):
+    # pytest's stdin raises if read: -y must not ask
+    out = tmp_path / "out"
+    argv = ["--checkpoint-path", str(checkpoint[0]), "-y"]
+    main([str(write_tractogram(tmp_path, reference, "trk", n=3)), str(out), *argv])
+    main([str(write_tractogram(tmp_path, reference, "trk", n=5, seed=1)), str(out), *argv])
+    assert len(load_tractogram(str(out / OUTPUT), "same").streamlines) == 5
+
+
+# ---------------------------------------------------------------- existing output (subprocess)
+
+
+@pytest.fixture
+def existing_output(tmp_path, reference, checkpoint):
+    """A first run with 3 streamlines, then a tractogram of 5 with the same name."""
+    out = tmp_path / "out"
+    main([str(write_tractogram(tmp_path, reference, "trk", n=3)), str(out),
+          "--checkpoint-path", str(checkpoint[0])])
+    tractogram = write_tractogram(tmp_path, reference, "trk", n=5, seed=1)
+    return tractogram, out, checkpoint[0]
+
+
+@pytest.mark.parametrize("answer", ["n\n", "no\n", "\n", "yes\n"])
+def test_existing_output_kept(existing_output, answer):
+    tractogram, out, path = existing_output
+    before = (out / OUTPUT).read_bytes()
+
+    result = run_cli(tractogram, out, "--checkpoint-path", path, answer=answer)
+
+    assert result.returncode == 1, result.stderr
+    assert "already exists" in result.stdout
+    assert "was not overwritten" in result.stderr
+    assert (out / OUTPUT).read_bytes() == before
+
+
+@pytest.mark.parametrize("answer", ["y\n", "Y\n"])
+def test_existing_output_overwritten(existing_output, answer):
+    tractogram, out, path = existing_output
+
+    result = run_cli(tractogram, out, "--checkpoint-path", path, answer=answer)
+
+    assert result.returncode == 0, result.stderr
+    assert "already exists" in result.stdout
+    assert len(load_tractogram(str(out / OUTPUT), "same").streamlines) == 5
+
+
+def test_module_runs_as_a_script(tmp_path):
+    result = run_cli(tmp_path / "missing.trk", tmp_path / "out")
+    assert result.returncode == 2
+    assert "does not exist" in result.stderr
+
+
+@pytest.mark.network
+def test_end_to_end_with_released_checkpoint(tmp_path, reference):
+    out = tmp_path / "out"
+    main([str(write_tractogram(tmp_path, reference, "trk")), str(out)])
+    embeddings = load_tractogram(str(out / OUTPUT), "same").data_per_streamline["embeddings"]
+    assert np.asarray(embeddings).shape[1] == EMBEDDING_SIZE
+    assert np.isfinite(embeddings).all()
