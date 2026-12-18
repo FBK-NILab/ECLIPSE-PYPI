@@ -79,8 +79,15 @@ def _load_numpy(state_dict, which, config, gpu):
 
 
 def _load_torch(state_dict, which, config, gpu):
-    """Loader of the ``"torch"`` backend."""
-    raise NotImplementedError("The torch backend is not available yet")
+    try:  # imported here, so that PyTorch stays optional
+        from .backend.torch import ECLIPSETorch, torch_device
+    except ImportError as error:
+        raise ImportError(
+            "The torch backend needs torch and torch_geometric: "
+            "pip install eclipse-tractography[torch]"
+        ) from error
+
+    return ECLIPSETorch(state_dict, which=which, config=config, device=torch_device(gpu))
 
 
 _loaders = { "cpu": _load_numpy, "webgpu": _load_numpy, "torch": _load_torch}
@@ -107,10 +114,11 @@ def load_model(
     backend : str, optional
         ``"webgpu"`` (default): NumPy on the CPU, WebGPU on the GPU; no PyTorch needed.
         ``"cpu"``: NumPy only, so ``gpu`` must be ``None``.
-        ``"torch"``: the original PyTorch model.
+        ``"torch"``: the original PyTorch model, on the CPU or on a CUDA GPU.
     gpu : int, optional
-        Index of the GPU to use, in ``eclipse.backend.wgpu.list_webgpu_adapters()``: 0 is the
-        most powerful GPU. ``None`` (default) runs on the CPU.
+        Index of the GPU to use. With ``"webgpu"``, in
+        ``eclipse.backend.wgpu.list_webgpu_adapters()``: 0 is the most powerful GPU. With
+        ``"torch"``, the CUDA index, as in ``torch.cuda``. ``None`` (default) runs on the CPU.
     verbose : bool, optional
         Log where the weights come from and what the model runs on.
 
@@ -118,20 +126,22 @@ def load_model(
     -------
     The model, with ``embed``, ``forward``, ``embedding_size`` and ``on_gpu``:
     ``eclipse.backend.cpu.ECLIPSE`` without ``gpu``, ``eclipse.backend.wgpu.ECLIPSEWgpu``
-    with it.
+    with it, and ``eclipse.backend.torch.ECLIPSETorch`` with ``backend="torch"``.
 
     Raises
     ------
     ValueError
         If ``backend`` is unknown, if ``backend="cpu"`` is given with ``gpu``, if
         ``which="custom"`` is given without ``checkpoint_path``, if ``gpu`` is not the index of
-        a GPU, or for the reasons of ``get_model_config``.
+        a GPU, if a weight has the wrong shape, or for the reasons of ``get_model_config``.
     ImportError
-        If ``gpu`` is given and the ``wgpu`` package is not installed.
+        If ``gpu`` is given with ``"webgpu"`` and the ``wgpu`` package is not installed, or with
+        ``"torch"`` if ``torch`` or ``torch_geometric`` is not installed.
     RuntimeError
-        If ``gpu`` is given and no WebGPU compatible GPU is found.
+        If ``gpu`` is given and no WebGPU compatible GPU is found (``"webgpu"``), or CUDA is not
+        available (``"torch"``).
     NotImplementedError
-        For the ``"torch"`` backend, which is not available yet.
+        If the backend has no implementation of the architecture.
     KeyError
         If the checkpoint does not match the architecture.
     """

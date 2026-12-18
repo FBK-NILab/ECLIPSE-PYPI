@@ -22,6 +22,7 @@ from eclipse.inference import (
 )
 
 HAVE_WGPU = importlib.util.find_spec("wgpu") is not None
+HAVE_TORCH = all(importlib.util.find_spec(name) for name in ("torch", "torch_geometric"))
 
 # ---------------------------------------------------------------- helpers
 
@@ -255,9 +256,28 @@ def test_load_model_not_a_checkpoint(tmp_path):
         load_model(path)
 
 
-def test_load_model_torch_not_available_yet(checkpoint):
-    with pytest.raises(NotImplementedError, match="torch"):
+@pytest.mark.skipif(HAVE_TORCH, reason="torch and torch_geometric are installed")
+def test_load_model_torch_without_torch_raises(checkpoint):
+    with pytest.raises(ImportError, match=r"eclipse-tractography\[torch\]"):
         load_model(checkpoint[0], backend="torch")
+
+
+@pytest.mark.torch
+@pytest.mark.parametrize("gpu", [None, 0])
+def test_load_model_torch(checkpoint, gpu):
+    torch = pytest.importorskip("torch")
+    pytest.importorskip("torch_geometric")
+    from eclipse.backend.torch import ECLIPSETorch
+
+    if gpu is not None and not torch.cuda.is_available():
+        pytest.skip("needs a CUDA GPU")
+    path, state_dict = checkpoint
+    model = load_model(path, backend="torch", gpu=gpu)
+    assert isinstance(model, ECLIPSETorch)
+    assert model.on_gpu == (gpu is not None)
+    streamlines = [np.random.default_rng(0).normal(size=(n, 3)).astype(np.float32) for n in (5, 0, 40)]
+    np.testing.assert_allclose(model.embed(streamlines), ECLIPSE(state_dict).embed(streamlines),
+                               atol=1e-4)
 
 
 @pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
