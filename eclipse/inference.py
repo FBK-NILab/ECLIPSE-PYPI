@@ -79,6 +79,7 @@ def _load_numpy(state_dict, which, config, gpu):
 
 
 def _load_torch(state_dict, which, config, gpu):
+    """Loader of the ``"torch"`` backend: the PyTorch model, ``torch.ECLIPSETorch``."""
     try:  # imported here, so that PyTorch stays optional
         from .backend.torch import ECLIPSETorch, torch_device
     except ImportError as error:
@@ -284,7 +285,49 @@ def embed_tractogram(
     chunk_dim=5000,
     workers=None
 ):
+    """Embed the streamlines of a tractogram file and save them with their embeddings.
 
+    The output is ``<out_path>/<name>_with_embeddings.trx``, where ``<name>`` is the name of the
+    input without its extension. It is always a ``.trx`` file, since a ``.tck`` file cannot store
+    the embeddings. An existing output is overwritten. The input file is not changed.
+
+    The arguments are checked before the file is read, and the output folder is created only once
+    the embeddings are ready, so an error does not leave an empty folder behind.
+
+    Parameters
+    ----------
+    tractogram_path : str or path-like
+        The tractogram, in a format read by dipy, e.g. ``.trk``, ``.trx`` or ``.tck``.
+    reference : str or path-like, optional
+        Image that gives the space of the streamlines, e.g. the T1. ``"same"`` (default) takes it
+        from the header of the tractogram, which only ``.trk`` and ``.trx`` files have.
+    out_path : str or path-like, optional
+        Folder of the output, ``"results"`` in the working directory by default. Created if needed.
+    checkpoint_path, which, config, backend, gpu
+        The model and where it runs, see ``load_model``.
+    verbose : bool, optional
+        Log where the weights come from and what the model runs on, and show a progress bar.
+    chunk_dim, workers
+        How the streamlines are split and embedded, see ``embed_streamlines``.
+
+    Returns
+    -------
+    dipy.io.stateful_tractogram.StatefulTractogram
+        The saved tractogram: the streamlines of the input with their ``data_per_point`` and
+        ``data_per_streamline``, plus the embeddings in ``data_per_streamline["embeddings"]``, of
+        shape (n_streamlines, embedding_size). Existing ``"embeddings"`` are replaced.
+
+    Raises
+    ------
+    ValueError
+        If ``reference`` is ``"same"`` with a format that needs an image, if ``chunk_dim``,
+        ``workers`` or ``backend`` is invalid, if a streamline lies outside the volume of the
+        reference, if the checkpoint does not exist, or for the reasons of ``load_model``.
+    FileNotFoundError
+        If the tractogram or the reference does not exist.
+    ImportError, RuntimeError, NotImplementedError, KeyError
+        For the reasons of ``load_model``.
+    """
     check_embedding_params(chunk_dim, workers)
     if backend not in _loaders:
         raise ValueError(f"Unknown backend {backend!r}, choose one among {BACKENDS}")
