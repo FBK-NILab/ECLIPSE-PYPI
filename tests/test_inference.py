@@ -286,6 +286,7 @@ def test_load_model_gpu_without_wgpu_raises(checkpoint):
         load_model(checkpoint[0], gpu=0)
 
 
+@pytest.mark.wgpu
 def test_load_model_on_the_gpu(checkpoint):
     pytest.importorskip("wgpu")
     from eclipse.backend.wgpu import ECLIPSEWgpu, list_webgpu_adapters

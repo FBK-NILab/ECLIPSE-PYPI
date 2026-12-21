@@ -11,6 +11,8 @@ from eclipse.backend import _common
 from eclipse.backend.cpu import ECLIPSE
 from eclipse.backend.tests.conftest import build_state_dict
 from eclipse.cli import build_parser, main
+from eclipse.fetcher import _released_checkpoints
+from eclipse.inference import BACKENDS
 from tests.test_inference import write_checkpoint
 from tests.test_tractogram import write_tractogram
 
@@ -76,7 +78,7 @@ def test_defaults():
         "reference": "same",
         "gpu": None,
         "backend": "webgpu",
-        "chunk_dim": 10000,
+        "chunk_dim": 5000,
         "workers": None,
         "auto_yes": False,
         "verbose": False,
@@ -108,12 +110,30 @@ def test_cuda_is_an_alias_of_gpu():
     assert build_parser().parse_args(["bundle.trk", "out", "--cuda", "2"]).gpu == 2
 
 
+def test_long_forms_of_the_flags():
+    args = build_parser().parse_args(["bundle.trk", "out", "--yes", "--verbose"])
+    assert args.auto_yes and args.verbose
+
+
+@pytest.mark.parametrize("which", ["latest", "LATEST", *_released_checkpoints, "ICPR_2026"])
+def test_which_is_case_insensitive(which):
+    assert build_parser().parse_args(["bundle.trk", "out", "--which", which]).which == which.lower()
+
+
+@pytest.mark.parametrize("backend", BACKENDS)
+def test_every_backend_is_accepted(backend):
+    assert build_parser().parse_args(["bundle.trk", "out", "--backend", backend]).backend == backend
+
+
 @pytest.mark.parametrize(
     "argv, match",
     [
         ([], "the following arguments are required: data_path, out_path"),
         (["bundle.trk"], "the following arguments are required: out_path"),
         (["bundle.trk", "out", "--backend", "onnx"], "invalid choice: 'onnx'"),
+        (["bundle.trk", "out", "--which", "unknown"], "invalid choice: 'unknown'"),
+        # custom weights need a config, which the command line cannot give
+        (["bundle.trk", "out", "--which", "custom"], "invalid choice: 'custom'"),
         (["bundle.trk", "out", "--gpu", "first"], "invalid int value: 'first'"),
         (["bundle.trk", "out", "--chunk-dim", "1.5"], "invalid int value: '1.5'"),
         (["bundle.trk", "out", "--workers", "many"], "invalid int value: 'many'"),
@@ -130,7 +150,7 @@ def test_help(capsys):
     out = capsys.readouterr().out
     assert out.startswith("usage: eclipse-embed")
     for option in ("--which", "--checkpoint-path", "--reference", "--gpu", "--cuda",
-                   "--backend", "--chunk-dim", "--workers", "-y", "-v"):
+                   "--backend", "--chunk-dim", "--workers", "-y", "--yes", "-v", "--verbose"):
         assert option in out
 
 
@@ -171,6 +191,14 @@ def test_invalid_embedding_params(tmp_path, reference, capsys, missing_checkpoin
     out = tmp_path / "out"
     assert_usage_error(capsys, [tractogram, out, "--checkpoint-path", missing_checkpoint, *option],
                        match)
+    assert not out.exists()
+
+
+def test_cpu_backend_with_gpu(tmp_path, reference, capsys, missing_checkpoint):
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    out = tmp_path / "out"
+    assert_usage_error(capsys, [tractogram, out, "--checkpoint-path", missing_checkpoint,
+                                "--backend", "cpu", "--gpu", "0"], "--gpu cannot be used")
     assert not out.exists()
 
 
@@ -235,7 +263,7 @@ def existing_output(tmp_path, reference, checkpoint):
     return tractogram, out, checkpoint[0]
 
 
-@pytest.mark.parametrize("answer", ["n\n", "no\n", "\n", "yes\n"])
+@pytest.mark.parametrize("answer", ["n\n", "no\n", "\n", "yep\n", ""])
 def test_existing_output_kept(existing_output, answer):
     tractogram, out, path = existing_output
     before = (out / OUTPUT).read_bytes()
@@ -248,7 +276,7 @@ def test_existing_output_kept(existing_output, answer):
     assert (out / OUTPUT).read_bytes() == before
 
 
-@pytest.mark.parametrize("answer", ["y\n", "Y\n"])
+@pytest.mark.parametrize("answer", ["y\n", "Y\n", "yes\n", "YES\n", " y \n"])
 def test_existing_output_overwritten(existing_output, answer):
     tractogram, out, path = existing_output
 

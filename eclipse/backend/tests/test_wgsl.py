@@ -1,6 +1,7 @@
 """Tests of the WGSL sources. They only build strings, so most of them need no GPU.
 
-The compilation tests use the ``device`` fixture of ``conftest.py``: they are skipped without
+The compilation tests, marked ``wgpu`` (excluded by default, run with ``pytest -m wgpu``), use the
+``device`` fixture of ``conftest.py``: they are skipped without
 ``wgpu`` or without any WebGPU adapter, and run on a software one (llvmpipe) when there is no GPU.
 """
 
@@ -371,6 +372,7 @@ def linear_cases():
             yield in_mode, out_mode, activation, aggr, cout
 
 
+@pytest.mark.wgpu
 @pytest.mark.parametrize("in_mode, out_mode, activation, aggr, cout", list(linear_cases()))
 def test_linear_compiles(device, in_mode, out_mode, activation, aggr, cout):
     compile_source(device, _linear_source(
@@ -378,6 +380,7 @@ def test_linear_compiles(device, in_mode, out_mode, activation, aggr, cout):
     ))
 
 
+@pytest.mark.wgpu
 def test_linear_with_strides_and_offsets_compiles(device):
     compile_source(device, _linear_source(
         16, 20, activation="relu", in_mode="node", out_mode="node",
@@ -389,17 +392,20 @@ def test_linear_with_strides_and_offsets_compiles(device):
     ))
 
 
+@pytest.mark.wgpu
 @pytest.mark.parametrize("activation, aggr", list(itertools.product(_ACTIVATIONS, AGGREGATIONS)))
 def test_pair_source_compiles(device, activation, aggr):
     compile_source(device, _pair_source(20, activation=activation, aggr=aggr,
                                         out_stride=64, out_offset=44))
 
 
+@pytest.mark.wgpu
 @pytest.mark.parametrize("channels", [1, 32])
 def test_pool_source_compiles(device, channels):
     compile_source(device, _pool_source(channels))
 
 
+@pytest.mark.wgpu
 def test_invalid_source_does_not_compile(device):
     # the compilation tests would pass for nothing if wgpu accepted any source
     wgpu = pytest.importorskip("wgpu")

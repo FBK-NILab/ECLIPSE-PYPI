@@ -223,6 +223,7 @@ def assert_close(out, ref, rtol=1e-5):
     assert np.abs(out - ref).max(initial=0) <= rtol * max(np.abs(ref).max(initial=0), 1)
 
 
+@pytest.mark.wgpu
 @pytest.mark.parametrize("activation", ["relu", "leakyrelu", "gelu", None])
 @pytest.mark.parametrize("aggr", ["max", "mean", "add", "sum"])
 def test_matches_the_cpu_model(device, activation, aggr):
@@ -235,6 +236,7 @@ def test_matches_the_cpu_model(device, activation, aggr):
     assert_close(gpu.forward(streamlines), cpu.forward(streamlines))
 
 
+@pytest.mark.wgpu
 @pytest.mark.parametrize(("hidden_dims_ec", "hidden_dims_dec"), [
     ([64], [128]),  # one layer per EdgeConv: _pair_source
     ([20, 37], [24, 40]),  # widths that are not multiples of BLOCK: bounds checks
@@ -261,12 +263,14 @@ def model(device, state_dict):
     return ECLIPSEWgpu(state_dict, device=device)
 
 
+@pytest.mark.wgpu
 def test_on_gpu_and_call(model):
     streamlines = random_streamlines([5, 9])
     assert model.on_gpu
     np.testing.assert_array_equal(model(streamlines), model.forward(streamlines))
 
 
+@pytest.mark.wgpu
 @pytest.mark.parametrize("max_nodes", [1, 30, 99])
 def test_small_batches_give_the_same_result(device, state_dict, model, max_nodes):
     small = ECLIPSEWgpu(state_dict, device=device, max_nodes=max_nodes)
@@ -275,6 +279,7 @@ def test_small_batches_give_the_same_result(device, state_dict, model, max_nodes
     np.testing.assert_array_equal(small.forward(streamlines), model.forward(streamlines))
 
 
+@pytest.mark.wgpu
 def test_buffers_grow_for_a_larger_call(device, state_dict):
     cpu = ECLIPSE(state_dict)
     gpu = ECLIPSEWgpu(state_dict, device=device)
@@ -286,6 +291,7 @@ def test_buffers_grow_for_a_larger_call(device, state_dict):
     assert_close(gpu.forward(small), cpu.forward(small))  # the larger buffers still work
 
 
+@pytest.mark.wgpu
 def test_zero_point_streamlines(model):
     empty = [np.zeros((0, 3), np.float32)] * 3
     np.testing.assert_array_equal(model.embed(empty), np.zeros((3, model.embedding_size)))
@@ -295,11 +301,13 @@ def test_zero_point_streamlines(model):
     assert not embeddings[0].any() and not embeddings[2].any()
 
 
+@pytest.mark.wgpu
 def test_no_streamlines(model):
     assert model.embed([]).shape == (0, model.embedding_size)
     assert model.forward([]).shape == (0, 3)
 
 
+@pytest.mark.wgpu
 def test_release_then_call_raises(device, state_dict):
     gpu = ECLIPSEWgpu(state_dict, device=device)
     streamlines = random_streamlines([5])
