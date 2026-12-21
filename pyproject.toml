@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "eclipse-py"
-version = "0.1.0"
+dynamic = ["version"]
 description = "Edge-Convolution Latent Inference for Brain Tractography Embedding"
 readme = "README.md"
 requires-python = ">=3.12"
@@ -21,6 +21,8 @@ classifiers = [
     "Development Status :: 3 - Alpha",
     "Intended Audience :: Science/Research",
     "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
     "Topic :: Scientific/Engineering :: Medical Science Apps.",
 ]
 dependencies = ["tqdm", "numpy", "dipy>=1.12.1"]
@@ -29,6 +31,21 @@ dependencies = ["tqdm", "numpy", "dipy>=1.12.1"]
 wgpu = ["wgpu"]
 torch = ["torch>=2.8.0", "torch_geometric>=2.7.0"]
 dev = ["pytest", "pytest-cov", "ruff"]
+
+[project.scripts]
+eclipse-embed = "eclipse.cli:main"
+
+[project.urls]
+Repository = "https://github.com/FBK-NILab/ECLIPSE-PYPI"
+Issues = "https://github.com/FBK-NILab/ECLIPSE-PYPI/issues"
+Checkpoint = "https://doi.org/10.5281/zenodo.17981408"
+Paper = "https://doi.org/10.1007/978-3-032-39379-1_24"
+
+[tool.hatch.version]
+path = "eclipse/__init__.py"
+
+[tool.hatch.build.targets.sdist]
+only-include = ["eclipse", "tests"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["eclipse"]
