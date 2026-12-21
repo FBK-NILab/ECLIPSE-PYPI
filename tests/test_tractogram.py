@@ -211,6 +211,25 @@ def test_missing_input_raises(tmp_path, checkpoint):
                          checkpoint_path=checkpoint[0], backend="cpu")
 
 
+def test_trk_header_mismatch_raises(tmp_path, reference, checkpoint):
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    other = tmp_path / "other.nii.gz"
+    nib.save(nib.Nifti1Image(np.zeros((12, 14, 10), dtype=np.float32), np.eye(4)), other)
+    out = tmp_path / "out"
+    with pytest.raises(ValueError, match="does not match the reference"):
+        embed_tractogram(tractogram, str(other), out, checkpoint_path=checkpoint[0],
+                         backend="cpu")
+    assert not out.exists()
+
+
+def test_unsupported_format_raises(tmp_path, reference, checkpoint):
+    path = tmp_path / "bundle.txt"
+    path.write_text("not a tractogram")
+    with pytest.raises(ValueError, match="not supported"):
+        embed_tractogram(path, str(reference), tmp_path / "out", checkpoint_path=checkpoint[0],
+                         backend="cpu")
+
+
 @pytest.mark.parametrize(
     "kwargs, match",
     [({"chunk_dim": 0}, "chunk_dim"), ({"workers": 0}, "workers"), ({"backend": "onnx"}, "backend")],

@@ -149,7 +149,7 @@ def load_model(
     if backend not in _loaders:
         raise ValueError(f"Unknown backend {backend!r}, choose one among {BACKENDS}")
 
-    if backend == 'cpu' and gpu is not None:
+    if backend == "cpu" and gpu is not None:
         raise ValueError("When using the 'cpu' backend, the gpu parameter must be None")
 
     if checkpoint_path is None:
@@ -267,23 +267,26 @@ def check_reference(tractogram_path, reference):
 
 
 def get_output_path(tractogram_path, out_path):
-    """Path of the file that ``embed_tractogram`` writes: ``<out_path>/<stem>_with_embeddings.trx``."""
+    """Path of the file that ``embed_tractogram`` writes.
+
+    It is ``<out_path>/<stem>_with_embeddings.trx``, for a tractogram named ``<stem>.<ext>``.
+    """
     stem = os.path.splitext(os.path.basename(tractogram_path))[0]
     return os.path.join(out_path, stem + "_with_embeddings.trx")
 
 
 def embed_tractogram(
     tractogram_path,
-    reference='same',
-    out_path='results',
+    reference="same",
+    out_path="results",
     checkpoint_path=None,
-    which='latest',
+    which="latest",
     config=None,
-    backend='webgpu',
+    backend="webgpu",
     gpu=None,
     verbose=False,
     chunk_dim=5000,
-    workers=None
+    workers=None,
 ):
     """Embed the streamlines of a tractogram file and save them with their embeddings.
 
@@ -320,9 +323,11 @@ def embed_tractogram(
     Raises
     ------
     ValueError
-        If ``reference`` is ``"same"`` with a format that needs an image, if ``chunk_dim``,
-        ``workers`` or ``backend`` is invalid, if a streamline lies outside the volume of the
-        reference, if the checkpoint does not exist, or for the reasons of ``load_model``.
+        If ``reference`` is ``"same"`` with a format that needs an image, if the format is not
+        supported, if the header of a ``.trk`` file does not match ``reference``, if
+        ``chunk_dim``, ``workers`` or ``backend`` is invalid, if a streamline lies outside the
+        volume of the reference, if the checkpoint does not exist, or for the reasons of
+        ``load_model``.
     FileNotFoundError
         If the tractogram or the reference does not exist.
     ImportError, RuntimeError, NotImplementedError, KeyError
@@ -336,15 +341,34 @@ def embed_tractogram(
     full_out_path = get_output_path(tractogram_path, out_path)
 
     sft = load_tractogram(tractogram_path, reference)
+    if sft is False:  # dipy logs these errors instead of raising them
+        raise ValueError(
+            f"Cannot load {tractogram_path} with reference {reference}: the format is not "
+            f"supported, or the header of the .trk file does not match the reference"
+        )
     check_streamlines(sft.streamlines)
 
     data_per_point = sft.data_per_point
     data_per_streamline = sft.data_per_streamline
 
-    embeddings = embed(sft.streamlines, checkpoint_path, which, config, backend, gpu, verbose, chunk_dim, workers)
-    data_per_streamline['embeddings'] = embeddings
+    data_per_streamline["embeddings"] = embed(
+        sft.streamlines,
+        checkpoint_path,
+        which,
+        config,
+        backend,
+        gpu,
+        verbose,
+        chunk_dim,
+        workers
+    )
 
-    new_sft = StatefulTractogram.from_sft(sft.streamlines, sft, data_per_point=data_per_point, data_per_streamline=data_per_streamline)
+    new_sft = StatefulTractogram.from_sft(
+        sft.streamlines,
+        sft,
+        data_per_point=data_per_point,
+        data_per_streamline=data_per_streamline
+    )
 
     if not os.path.exists(out_path):
         os.makedirs(out_path)

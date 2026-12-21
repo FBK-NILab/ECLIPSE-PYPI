@@ -155,7 +155,7 @@ def test_help(capsys):
 
 
 # ---------------------------------------------------------------- checks before loading
-# The checkpoint does not exist: each error must come before it is read, and before the
+# The checkpoint does not exist: each error must come before the one about it, and before the
 # output folder is created.
 
 
@@ -208,6 +208,95 @@ def test_tck_without_reference(tmp_path, reference, capsys, missing_checkpoint):
     assert_usage_error(capsys, [tractogram, out, "--checkpoint-path", missing_checkpoint],
                        "Reference")
     assert not out.exists()
+
+
+@pytest.mark.parametrize("option", ["--checkpoint-path", "--reference"])
+@pytest.mark.parametrize("folder", [False, True])
+def test_option_is_not_a_file(tmp_path, reference, checkpoint, capsys, option, folder):
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    path = tmp_path / "wrong"
+    if folder:
+        path.mkdir()
+    out = tmp_path / "out"
+    # argparse keeps the last value of a repeated option
+    assert_usage_error(capsys, [tractogram, out, "--checkpoint-path", checkpoint[0], option, path],
+                       f"{path} does not exist or is not a file")
+    assert not out.exists()
+
+
+@pytest.mark.parametrize("option", ["--checkpoint-path", "--reference"])
+def test_missing_file_reported_before_the_prompt(tmp_path, reference, capsys, option):
+    # pytest's stdin raises if read: the prompt must not be reached
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    out = tmp_path / "out"
+    out.mkdir()
+    (out / OUTPUT).write_text("existing")
+    assert_usage_error(capsys, [tractogram, out, option, tmp_path / "missing"], "does not exist")
+    assert (out / OUTPUT).read_text() == "existing"
+
+
+# ---------------------------------------------------------------- errors while embedding
+
+
+def assert_run_error(capsys, argv, match):
+    """main(argv) exits with code 1 and prints ``match`` in one line; returns all of stderr."""
+    with pytest.raises(SystemExit) as info:
+        main([str(arg) for arg in argv])
+    assert info.value.code == 1
+    err = capsys.readouterr().err
+    last = err.strip().splitlines()[-1]
+    assert last.startswith("eclipse-embed: error: ")
+    assert match in last
+    return err
+
+
+def header_mismatch(tmp_path, reference, checkpoint):
+    """Arguments with a reference whose header is not the one of the .trk file."""
+    other = tmp_path / "other.nii.gz"
+    nib.save(nib.Nifti1Image(np.zeros((12, 14, 10), dtype=np.float32), np.eye(4)), other)
+    return [write_tractogram(tmp_path, reference, "trk"), tmp_path / "out",
+            "--checkpoint-path", checkpoint[0], "--reference", other]
+
+
+def test_header_mismatch(tmp_path, reference, checkpoint, capsys):
+    argv = header_mismatch(tmp_path, reference, checkpoint)
+    err = assert_run_error(capsys, argv, "does not match the reference")
+    assert "Traceback" not in err
+    assert not (tmp_path / "out").exists()
+
+
+def test_verbose_shows_the_traceback(tmp_path, reference, checkpoint, capsys):
+    argv = header_mismatch(tmp_path, reference, checkpoint)
+    err = assert_run_error(capsys, [*argv, "-v"], "does not match the reference")
+    assert "Traceback (most recent call last)" in err
+
+
+def test_invalid_reference(tmp_path, reference, checkpoint, capsys):
+    invalid = tmp_path / "invalid.nii.gz"
+    invalid.write_text("not an image")
+    tractogram = write_tractogram(tmp_path, reference, "tck")
+    err = assert_run_error(capsys, [tractogram, tmp_path / "out", "--checkpoint-path",
+                                    checkpoint[0], "--reference", invalid], "Error")
+    assert "Traceback" not in err
+
+
+def test_invalid_checkpoint(tmp_path, reference, capsys):
+    invalid = tmp_path / "invalid.pth.tar"
+    invalid.write_text("not a checkpoint")
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    err = assert_run_error(capsys, [tractogram, tmp_path / "out", "--checkpoint-path", invalid],
+                           "is not a zip checkpoint")
+    assert "Traceback" not in err
+    assert not (tmp_path / "out").exists()
+
+
+def test_checkpoint_of_another_model(tmp_path, reference, capsys):
+    path = tmp_path / "other.pth.tar"
+    write_checkpoint(path, {"model": {"weight": np.zeros(3, dtype=np.float32)}})
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    err = assert_run_error(capsys, [tractogram, tmp_path / "out", "--checkpoint-path", path],
+                           "KeyError")
+    assert "Traceback" not in err
 
 
 # ---------------------------------------------------------------- runs

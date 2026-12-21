@@ -1,12 +1,14 @@
 """Command line interface: ``eclipse-embed``.
 
 All the arguments are checked before the checkpoint is downloaded or the tractogram is read.
-Argument errors exit with code 2; refusing to overwrite an existing output exits with code 1.
+Argument errors exit with code 2. Refusing to overwrite an existing output and errors while
+embedding exit with code 1; the traceback of these errors is printed only with ``--verbose``.
 """
 
 import argparse
 import os
 import sys
+import traceback
 
 from .fetcher import _released_checkpoints
 from .inference import (
@@ -75,7 +77,8 @@ def build_parser():
                         action="store_true", dest="auto_yes")
 
     parser.add_argument("-v", "--verbose",
-                        help="Verbose output",
+                        help="Show the progress and what the model runs on, "
+                             "and the full traceback of an error",
                         action="store_true", dest="verbose")
 
     return parser
@@ -111,25 +114,37 @@ def main(argv=None):
     except ValueError as error:
         parser.error(str(error))
 
+    if args.checkpoint_path is not None and not os.path.isfile(args.checkpoint_path):
+        parser.error(f"The checkpoint {args.checkpoint_path} does not exist or is not a file")
+    if args.reference != "same" and not os.path.isfile(args.reference):
+        parser.error(f"The reference {args.reference} does not exist or is not a file")
+
     out_path_full = get_output_path(args.data_path, args.out_path)
-    if os.path.exists(out_path_full) and not args.auto_yes and not _confirm_overwrite(out_path_full):
+    ask = os.path.exists(out_path_full) and not args.auto_yes
+    if ask and not _confirm_overwrite(out_path_full):
         print(f"{out_path_full} was not overwritten: choose another output folder, "
               "or pass -y to overwrite it.", file=sys.stderr)
         sys.exit(1)
 
-    embed_tractogram(
-        args.data_path,
-        reference=args.reference,
-        out_path=args.out_path,
-        checkpoint_path=args.checkpoint_path,
-        which=args.which,
-        config=None,
-        backend=args.backend,
-        gpu=args.gpu,
-        verbose=args.verbose,
-        chunk_dim=args.chunk_dim,
-        workers=args.workers,
-    )
+    try:
+        embed_tractogram(
+            args.data_path,
+            reference=args.reference,
+            out_path=args.out_path,
+            checkpoint_path=args.checkpoint_path,
+            which=args.which,
+            config=None,
+            backend=args.backend,
+            gpu=args.gpu,
+            verbose=args.verbose,
+            chunk_dim=args.chunk_dim,
+            workers=args.workers,
+        )
+    except Exception as error:  # noqa: BLE001 (any error ends in one line, not a traceback)
+        if args.verbose:
+            traceback.print_exc()
+        print(f"{parser.prog}: error: {type(error).__name__}: {error}", file=sys.stderr)
+        sys.exit(1)
 
 
 if __name__ == "__main__":
