@@ -38,6 +38,7 @@ eclipse-embed = "eclipse.cli:main"
 [project.urls]
 Repository = "https://github.com/FBK-NILab/ECLIPSE-PYPI"
 Issues = "https://github.com/FBK-NILab/ECLIPSE-PYPI/issues"
+Changelog = "https://github.com/FBK-NILab/ECLIPSE-PYPI/blob/main/CHANGELOG.md"
 Checkpoint = "https://doi.org/10.5281/zenodo.17981408"
 Paper = "https://doi.org/10.1007/978-3-032-39379-1_24"
 
@@ -45,7 +46,7 @@ Paper = "https://doi.org/10.1007/978-3-032-39379-1_24"
 path = "eclipse/__init__.py"
 
 [tool.hatch.build.targets.sdist]
-only-include = ["eclipse", "tests"]
+only-include = ["eclipse", "tests", "CHANGELOG.md"]
 
 [tool.hatch.build.targets.wheel]
 packages = ["eclipse"]

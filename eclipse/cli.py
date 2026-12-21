@@ -41,7 +41,9 @@ def build_parser():
                         default="latest", dest="which")
 
     parser.add_argument("--checkpoint-path",
-                        help="Path of a checkpoint to use instead of downloading the released one",
+                        help="Path of a checkpoint to use instead of downloading the released one. "
+                             "It must have the architecture of --which; for other architectures, "
+                             "use the Python functions with a config",
                         default=None, dest="checkpoint_path")
 
     parser.add_argument("--reference",
