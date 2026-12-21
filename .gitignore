@@ -51,6 +51,7 @@ docs/_build/
 *.ckpt
 *.pt
 *.pth
+*.pth.tar
 *.h5
 *.npz
 
