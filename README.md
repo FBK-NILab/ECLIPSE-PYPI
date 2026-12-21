@@ -61,6 +61,7 @@ eclipse-embed sub01.trk results --gpu 0
 | `--gpu`, `--cuda` | CPU | Index of the GPU to use |
 | `--chunk-dim` | `5000` | Number of streamlines embedded at once |
 | `--workers` | | Number of threads, used only on the CPU |
+| `--per-point` | | Save one embedding per point instead of one per streamline, see [Embeddings of the points](#embeddings-of-the-points) |
 | `-y`, `--yes` | | Overwrite an existing output without asking |
 | `-v`, `--verbose` | | Show the progress, and the full traceback of an error |
 
@@ -109,6 +110,28 @@ for path in sorted(Path("dataset").glob("*/tractogram.trk")):
     embeddings = eclipse.embed_streamlines(model, streamlines)
     np.save(path.with_name("embeddings.npy"), embeddings)
 ```
+
+### Embeddings of the points
+
+The embedding of a streamline is the average of the embeddings of its points. To get the embeddings
+of the points themselves, pass `per_point=True` to `embed`, `embed_streamlines` or
+`embed_tractogram`, or `--per-point` on the command line:
+
+```python
+embeddings = eclipse.embed(streamlines, per_point=True)  # shape (total number of points, 32)
+```
+
+The rows are the points of the first streamline, then those of the second, and so on. In a
+tractogram, they are stored with the points instead of the streamlines:
+
+```python
+sft = eclipse.embed_tractogram("sub01.trk", out_path="results", per_point=True)
+sft.data_per_point["embeddings"][0]          # first streamline, shape (n_points, 32)
+sft.data_per_point["embeddings"].get_data()  # all of them, shape (total number of points, 32)
+```
+
+Each point takes 128 bytes, about ten times its coordinates, so the output can be very large. The
+file has the same name as without the option: use another output folder to keep both.
 
 ## Backends
 

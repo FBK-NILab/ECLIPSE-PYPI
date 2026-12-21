@@ -211,6 +211,35 @@ def test_embed_short_streamlines(lengths):
             assert row.any()
 
 
+def test_embed_per_point_averages_to_the_default():
+    model = make_model()
+    lengths = [5, 1, 0, 8, 2]
+    streamlines = make_streamlines(lengths)
+    points = model.embed(streamlines, per_point=True)
+    assert points.shape == (sum(lengths), 32)
+    assert points.dtype == np.float32
+
+    ends = np.cumsum(lengths)
+    means = [points[end - n:end].mean(axis=0) if n else np.zeros(32)
+             for n, end in zip(lengths, ends)]
+    np.testing.assert_allclose(means, model.embed(streamlines), rtol=1e-5, atol=1e-6)
+
+
+def test_embed_per_point_keeps_the_order_of_the_points():
+    model = make_model()
+    line = make_streamlines([9])[0]
+    points = model.embed([line], per_point=True)
+    np.testing.assert_allclose(model.embed([line[::-1]], per_point=True), points[::-1], atol=1e-4)
+    assert not np.allclose(points, points[::-1], atol=1e-2)
+
+
+@pytest.mark.parametrize("lengths", [[], [0], [0, 0]])
+def test_embed_per_point_without_points(lengths):
+    points = make_model().embed(make_streamlines(lengths), per_point=True)
+    assert points.shape == (0, 32)
+    assert points.dtype == np.float32
+
+
 def test_embed_accepts_float64_lists():
     model = make_model()
     streamlines = make_streamlines([4, 3])

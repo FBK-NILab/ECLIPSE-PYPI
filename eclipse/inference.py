@@ -19,6 +19,7 @@ that returns the model. Add one there to add a backend to ``load_model``.
 import math
 import os
 from concurrent.futures import ThreadPoolExecutor
+from functools import partial
 
 import numpy as np
 from dipy.io.stateful_tractogram import StatefulTractogram
@@ -169,13 +170,16 @@ def load_model(
     return model
 
 
-def embed_streamlines(model, streamlines, chunk_dim=10000, verbose=False, workers=None):
+def embed_streamlines(
+    model, streamlines, chunk_dim=10000, verbose=False, workers=None, per_point=False
+):
     """Embed streamlines with a model returned by ``load_model``.
 
     Parameters
     ----------
     model
-        Any object with an ``embed`` method, ``embedding_size`` and ``on_gpu``.
+        Any object with an ``embed`` method, ``embedding_size`` and ``on_gpu``. With
+        ``per_point``, its ``embed`` must accept ``per_point=True``.
     streamlines : sequence of array_like of shape (n_points, 3)
         A list or a dipy ``ArraySequence``.
     chunk_dim : int, optional
@@ -186,11 +190,17 @@ def embed_streamlines(model, streamlines, chunk_dim=10000, verbose=False, worker
         Number of threads that embed the chunks in parallel. Used only when greater than 1 and
         the model runs on the CPU. The embeddings keep the order of the chunks whatever order
         the threads finish in.
+    per_point : bool, optional
+        Return the embedding of each point. By default the embeddings of the points are averaged
+        over each streamline. The result has as many rows as there are points, so it needs much
+        more memory.
 
     Returns
     -------
     np.ndarray of shape (len(streamlines), embedding_size)
-        The embeddings, in the order of the input.
+        The embeddings, in the order of the input. With ``per_point``, of shape
+        (total number of points, embedding_size): the points of the first streamline, then those
+        of the second, and so on.
     """
     check_embedding_params(chunk_dim, workers)
     n_streamlines = len(streamlines)
@@ -201,12 +211,14 @@ def embed_streamlines(model, streamlines, chunk_dim=10000, verbose=False, worker
     chunks = [streamlines[i * chunk_dim:(i + 1) * chunk_dim] for i in range(n_chunks)]
     desc = f"Embedding data chunks (each chunk is {chunk_dim} streamlines)"
 
+    embed_chunk = partial(model.embed, per_point=True) if per_point else model.embed
+
     if workers is None or workers == 1 or model.on_gpu:
         iterator = tqdm(chunks, desc=desc, dynamic_ncols=True) if verbose else chunks
-        embeddings = [model.embed(chunk) for chunk in iterator]
+        embeddings = [embed_chunk(chunk) for chunk in iterator]
     else:
         with ThreadPoolExecutor(max_workers=workers) as executor:
-            results = executor.map(model.embed, chunks)
+            results = executor.map(embed_chunk, chunks)
             if verbose:
                 results = tqdm(results, total=n_chunks, desc=desc, dynamic_ncols=True)
             embeddings = list(results)
@@ -223,18 +235,20 @@ def embed(
     gpu=None,
     verbose=False,
     chunk_dim=5000,
-    workers=None
+    workers=None,
+    per_point=False,
 ):
     """Load ECLIPSE and embed streamlines.
 
     The arguments are checked before the model is loaded, so mistakes fail fast. See
     ``load_model`` for ``checkpoint_path``, ``which``, ``config``, ``backend``, ``gpu`` and
-    ``verbose``, and ``embed_streamlines`` for ``chunk_dim`` and ``workers``.
+    ``verbose``, and ``embed_streamlines`` for ``chunk_dim``, ``workers`` and ``per_point``.
 
     Returns
     -------
     np.ndarray of shape (len(streamlines), embedding_size)
-        The embeddings, in the order of the input.
+        The embeddings, in the order of the input. With ``per_point``, of shape
+        (total number of points, embedding_size), the streamlines concatenated in order.
     """
     check_embedding_params(chunk_dim, workers)
     check_streamlines(streamlines)
@@ -242,7 +256,7 @@ def embed(
         raise ValueError(f"Unknown backend {backend!r}, choose one among {BACKENDS}")
 
     model = load_model(checkpoint_path, which, config, backend, gpu, verbose)
-    return embed_streamlines(model, streamlines, chunk_dim, verbose, workers)
+    return embed_streamlines(model, streamlines, chunk_dim, verbose, workers, per_point)
 
 
 _REFERENCE_NOT_NEEDED = ("trk", "trx")
@@ -275,6 +289,25 @@ def get_output_path(tractogram_path, out_path):
     return os.path.join(out_path, stem + "_with_embeddings.trx")
 
 
+def split_points(values, streamlines):
+    """Split an array with one row per point into one array per streamline.
+
+    Parameters
+    ----------
+    values : np.ndarray of shape (total number of points, n)
+        E.g. the output of ``embed`` with ``per_point=True``.
+    streamlines : sequence of array_like of shape (n_points, 3)
+        The streamlines the points belong to, in the same order.
+
+    Returns
+    -------
+    list of np.ndarray of shape (n_points, n)
+        One view of ``values`` for each streamline, in order.
+    """
+    ends = np.cumsum([len(line) for line in streamlines], dtype=np.int64)
+    return [values[end - len(line):end] for line, end in zip(streamlines, ends, strict=True)]
+
+
 def embed_tractogram(
     tractogram_path,
     reference="same",
@@ -287,6 +320,7 @@ def embed_tractogram(
     verbose=False,
     chunk_dim=5000,
     workers=None,
+    per_point=False,
 ):
     """Embed the streamlines of a tractogram file and save them with their embeddings.
 
@@ -312,13 +346,19 @@ def embed_tractogram(
         Log where the weights come from and what the model runs on, and show a progress bar.
     chunk_dim, workers
         How the streamlines are split and embedded, see ``embed_streamlines``.
+    per_point : bool, optional
+        Save the embedding of each point, in ``data_per_point``, instead of their average over
+        each streamline. The output file is much larger.
 
     Returns
     -------
     dipy.io.stateful_tractogram.StatefulTractogram
         The saved tractogram: the streamlines of the input with their ``data_per_point`` and
         ``data_per_streamline``, plus the embeddings in ``data_per_streamline["embeddings"]``, of
-        shape (n_streamlines, embedding_size). Existing ``"embeddings"`` are replaced.
+        shape (n_streamlines, embedding_size). With ``per_point`` they are in
+        ``data_per_point["embeddings"]`` instead, an array of shape (n_points, embedding_size)
+        for each streamline. Existing ``"embeddings"`` in the same place are replaced; those in
+        the other place are kept, as the rest of the data.
 
     Raises
     ------
@@ -351,7 +391,7 @@ def embed_tractogram(
     data_per_point = sft.data_per_point
     data_per_streamline = sft.data_per_streamline
 
-    data_per_streamline["embeddings"] = embed(
+    embeddings = embed(
         sft.streamlines,
         checkpoint_path,
         which,
@@ -360,8 +400,13 @@ def embed_tractogram(
         gpu,
         verbose,
         chunk_dim,
-        workers
+        workers,
+        per_point,
     )
+    if per_point:
+        data_per_point["embeddings"] = split_points(embeddings, sft.streamlines)
+    else:
+        data_per_streamline["embeddings"] = embeddings
 
     new_sft = StatefulTractogram.from_sft(
         sft.streamlines,

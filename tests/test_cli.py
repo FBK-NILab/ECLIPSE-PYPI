@@ -80,6 +80,7 @@ def test_defaults():
         "backend": "webgpu",
         "chunk_dim": 5000,
         "workers": None,
+        "per_point": False,
         "auto_yes": False,
         "verbose": False,
     }
@@ -89,7 +90,7 @@ def test_all_options():
     args = build_parser().parse_args([
         "bundle.tck", "out", "--which", "icpr_2026", "--checkpoint-path", "model.pth.tar",
         "--reference", "t1.nii.gz", "--gpu", "1", "--backend", "torch", "--chunk-dim", "50",
-        "--workers", "4", "-y", "-v",
+        "--workers", "4", "--per-point", "-y", "-v",
     ])
     assert vars(args) == {
         "data_path": "bundle.tck",
@@ -101,6 +102,7 @@ def test_all_options():
         "backend": "torch",
         "chunk_dim": 50,
         "workers": 4,
+        "per_point": True,
         "auto_yes": True,
         "verbose": True,
     }
@@ -318,6 +320,20 @@ def test_end_to_end(tmp_path, reference, checkpoint, ext):
     sft_out = load_tractogram(str(out / OUTPUT), "same")
     expected = ECLIPSE(state_dict).embed(load_tractogram(str(tractogram), ref).streamlines)
     np.testing.assert_allclose(sft_out.data_per_streamline["embeddings"], expected,
+                               rtol=1e-5, atol=1e-5)
+
+
+def test_per_point(tmp_path, reference, checkpoint):
+    path, state_dict = checkpoint
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    out = tmp_path / "out"
+    main([str(tractogram), str(out), "--checkpoint-path", str(path), "--per-point"])
+
+    sft_out = load_tractogram(str(out / OUTPUT), "same")
+    streamlines = load_tractogram(str(tractogram), "same").streamlines
+    expected = ECLIPSE(state_dict).embed(streamlines, per_point=True)
+    assert "embeddings" not in sft_out.data_per_streamline
+    np.testing.assert_allclose(sft_out.data_per_point["embeddings"].get_data(), expected,
                                rtol=1e-5, atol=1e-5)
 
 

@@ -15,6 +15,8 @@ First release of `eclipse-py`, the installable version of the inference code of
   from `eclipse`.
 - Command `eclipse-embed`, which embeds a `.trk`, `.trx` or `.tck` tractogram and saves a `.trx`
   file with the embeddings.
+- Option to get one embedding per point instead of one per streamline: `per_point=True` in Python,
+  `--per-point` on the command line.
 - Three backends that give the same embeddings, up to rounding:
   - `webgpu` (default): NumPy on the CPU, WebGPU on the GPU. The GPU needs `eclipse-py[wgpu]`.
   - `cpu`: NumPy only.

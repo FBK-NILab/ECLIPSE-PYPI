@@ -233,6 +233,7 @@ def test_matches_the_cpu_model(device, activation, aggr):
     gpu = ECLIPSEWgpu(state_dict, "custom", config, device=device)
     streamlines = random_streamlines(LENGTHS)
     assert_close(gpu.embed(streamlines), cpu.embed(streamlines))
+    assert_close(gpu.embed(streamlines, per_point=True), cpu.embed(streamlines, per_point=True))
     assert_close(gpu.forward(streamlines), cpu.forward(streamlines))
 
 
@@ -250,6 +251,7 @@ def test_matches_the_cpu_model_for_other_sizes(device, hidden_dims_ec, hidden_di
     gpu = ECLIPSEWgpu(state_dict, "custom", config, device=device)
     streamlines = random_streamlines(LENGTHS)
     assert_close(gpu.embed(streamlines), cpu.embed(streamlines))
+    assert_close(gpu.embed(streamlines, per_point=True), cpu.embed(streamlines, per_point=True))
     assert_close(gpu.forward(streamlines), cpu.forward(streamlines))
 
 
@@ -276,6 +278,8 @@ def test_small_batches_give_the_same_result(device, state_dict, model, max_nodes
     small = ECLIPSEWgpu(state_dict, device=device, max_nodes=max_nodes)
     streamlines = random_streamlines(LENGTHS)  # 100 points: longer than every max_nodes
     np.testing.assert_array_equal(small.embed(streamlines), model.embed(streamlines))
+    np.testing.assert_array_equal(small.embed(streamlines, per_point=True),
+                                  model.embed(streamlines, per_point=True))
     np.testing.assert_array_equal(small.forward(streamlines), model.forward(streamlines))
 
 
@@ -296,6 +300,7 @@ def test_zero_point_streamlines(model):
     empty = [np.zeros((0, 3), np.float32)] * 3
     np.testing.assert_array_equal(model.embed(empty), np.zeros((3, model.embedding_size)))
     assert model.forward(empty).shape == (0, 3)
+    assert model.embed(empty, per_point=True).shape == (0, model.embedding_size)
     embeddings = model.embed(random_streamlines([0, 5, 0]))
     assert embeddings[1].any()
     assert not embeddings[0].any() and not embeddings[2].any()
@@ -304,6 +309,7 @@ def test_zero_point_streamlines(model):
 @pytest.mark.wgpu
 def test_no_streamlines(model):
     assert model.embed([]).shape == (0, model.embedding_size)
+    assert model.embed([], per_point=True).shape == (0, model.embedding_size)
     assert model.forward([]).shape == (0, 3)
 
 

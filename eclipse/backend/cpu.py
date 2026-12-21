@@ -149,13 +149,16 @@ class ECLIPSE:
         return total.astype(np.float32)
 
 
-    def _embed(self, points, flags, offsets):
+    def _embed(self, points, flags, offsets, per_point=False):
         """Embeddings of the streamlines: the mean of the embeddings of their points.
 
         Takes the output of ``_graph``. Returns an np.ndarray of shape
         (n_streamlines, embedding_size), float32, with a row of zeros for an empty streamline.
+        With ``per_point``, returns the embeddings of the points instead of their means.
         """
         nodes = self._encode(self, points, flags)
+        if per_point:
+            return nodes.astype(np.float32, copy=False)
         lengths = np.diff(offsets)
         sums = np.add.reduceat(np.concatenate([nodes, np.zeros((1, nodes.shape[1]), np.float32)]),
                                np.minimum(offsets[:-1], len(nodes)), axis=0)
@@ -163,22 +166,26 @@ class ECLIPSE:
         return (sums / np.maximum(lengths, 1)[:, None]).astype(np.float32)
 
 
-    def embed(self, streamlines):
+    def embed(self, streamlines, per_point=False):
         """Embed each streamline.
 
         Parameters
         ----------
         streamlines : sequence of array_like of shape (n_points, 3)
             E.g. a list of arrays or dipy ``Streamlines``. A streamline may have one or no point.
+        per_point : bool, optional
+            Return the embedding of each point, without averaging them over the streamline.
 
         Returns
         -------
         np.ndarray of shape (n_streamlines, embedding_size), float32
             One row per streamline, in order; a row of zeros for a streamline with no point.
+            With ``per_point``, of shape (total number of points, embedding_size): one row per
+            point, the streamlines concatenated in order.
         """
         if len(streamlines) == 0:
             return np.empty((0, self.embedding_size), dtype=np.float32)
-        return self._embed(*_graph(streamlines))
+        return self._embed(*_graph(streamlines), per_point=per_point)
 
 
     def _forward(self, points, flags, offsets):

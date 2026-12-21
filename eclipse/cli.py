@@ -74,6 +74,11 @@ def build_parser():
                         help="Number of workers used to embed the streamlines",
                         type=int, default=None, dest="workers")
 
+    parser.add_argument("--per-point",
+                        help="Save the embedding of each point instead of their average over each "
+                             "streamline (the output is much larger)",
+                        action="store_true", dest="per_point")
+
     parser.add_argument("-y", "--yes",
                         help="Overwrite the output file if it already exists, without asking",
                         action="store_true", dest="auto_yes")
@@ -141,6 +146,7 @@ def main(argv=None):
             verbose=args.verbose,
             chunk_dim=args.chunk_dim,
             workers=args.workers,
+            per_point=args.per_point,
         )
     except Exception as error:  # noqa: BLE001 (any error ends in one line, not a traceback)
         if args.verbose:
