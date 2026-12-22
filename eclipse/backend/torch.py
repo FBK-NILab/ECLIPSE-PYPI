@@ -220,6 +220,8 @@ class ECLIPSETorch:
     def _graph(self, streamlines):
         """Points, edge index and streamline of each point, as tensors on the device."""
         points, flags, offsets = _graph(streamlines)
+        if not points.flags.writeable:
+            points = points.copy()
         batch = np.repeat(np.arange(len(offsets) - 1), np.diff(offsets))
         return (
             torch.from_numpy(points).to(self.device),
@@ -228,7 +230,7 @@ class ECLIPSETorch:
         )
 
 
-    @torch.inference_mode()  # thread-local: set here, since embed may run in worker threads
+    @torch.inference_mode()
     def embed(self, streamlines, per_point=False):
         """Embed each streamline.
 

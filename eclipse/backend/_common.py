@@ -377,18 +377,116 @@ def split_first(layer):
     return (wa - wb).astype(np.float32), np.ascontiguousarray(wb, dtype=np.float32)
 
 
-def _graph(streamlines):
-    """Concatenated points, neighbour flags and per-streamline node offsets."""
-    lengths = np.array([len(line) for line in streamlines], dtype=np.int64)
-    offsets = np.concatenate([[0], np.cumsum(lengths)]).astype(np.int64)
+def _is_array_sequence(streamlines):
+    """Whether ``streamlines`` is a nibabel ``ArraySequence``, such as dipy ``Streamlines``.
+
+    It is checked from its arrays, so that nibabel is not imported here.
+    """
+    return (
+        isinstance(getattr(streamlines, "_data", None), np.ndarray)
+        and isinstance(getattr(streamlines, "_offsets", None), np.ndarray)
+        and isinstance(getattr(streamlines, "_lengths", None), np.ndarray)
+    )
+
+
+def _is_point_array(streamlines):
+    """Whether ``streamlines`` is an array of shape (n_streamlines, n_points, 3)."""
+    return (
+        isinstance(streamlines, np.ndarray) and streamlines.ndim == 3 and streamlines.shape[2] == 3
+    )
+
+
+def _lengths(streamlines, start=0, end=None):
+    """Number of points of ``streamlines[start:end]``, as an np.ndarray of int64.
+
+    Read from the arrays of an ``ArraySequence`` or a 3D array, without a Python loop.
+    """
+    if end is None:
+        end = len(streamlines)
+    if _is_point_array(streamlines):
+        n_lines, n_points = streamlines[start:end].shape[:2]
+        return np.full(n_lines, n_points, dtype=np.int64)
+    if _is_array_sequence(streamlines):
+        return np.asarray(streamlines._lengths[start:end], dtype=np.int64)
+    return np.array([len(line) for line in _subset(streamlines, start, end)], dtype=np.int64)
+
+
+def _subset(streamlines, start, end):
+    """``streamlines[start:end]``, without a copy when it is all of them."""
+    return streamlines if start == 0 and end == len(streamlines) else streamlines[start:end]
+
+
+def _contiguous_slice(streamlines, start, end, lengths, n_nodes):
+    """The points of ``streamlines[start:end]``, an ``ArraySequence``, read from its data.
+
+    Returns an np.ndarray of shape (n_nodes, 3), float32, which is a view of the data when it is
+    already float32 and contiguous, or ``None`` when the points of these streamlines are not
+    stored one after the other.
+    """
+    data = streamlines._data
+    if data.ndim != 2 or data.shape[1] != 3:
+        return None
+    sub_offsets = streamlines._offsets[start:end]
+    if len(sub_offsets) > 1 and not np.all(sub_offsets[1:] == sub_offsets[:-1] + lengths[:-1]):
+        return None
+    p0 = int(sub_offsets[0])
+    p1 = int(sub_offsets[-1] + lengths[-1])
+    if 0 <= p0 <= p1 <= len(data) and (p1 - p0) == n_nodes:
+        return np.ascontiguousarray(data[p0:p1], dtype=np.float32)
+    return None
+
+
+def _graph(streamlines, start=0, end=None):
+    """Concatenated points, neighbour flags and per-streamline node offsets.
+
+    Parameters
+    ----------
+    streamlines : sequence of array_like of shape (n_points, 3)
+        A list of arrays, a nibabel ``ArraySequence`` (dipy ``Streamlines``) or an array of shape
+        (n_streamlines, n_points, 3). The last two are read without a Python loop.
+    start, end : int, optional
+        Use only ``streamlines[start:end]``, without slicing them first. By default all of them.
+
+    Returns
+    -------
+    points : np.ndarray of shape (n_nodes, 3), float32, C-contiguous
+        The points of the streamlines, concatenated in order. It may be a view of the data of
+        an ``ArraySequence``: do not modify it.
+    flags : np.ndarray of shape (n_nodes,), uint32
+        Bit 1 if the point has a previous point on its streamline, bit 2 if it has a next one.
+    offsets : np.ndarray of shape (n_streamlines + 1,), int64
+        First point of each streamline, then the number of points.
+    """
+    if end is None:
+        end = len(streamlines)
+    lengths = _lengths(streamlines, start, end)
+
+    offsets = np.empty(len(lengths) + 1, dtype=np.int64)
+    offsets[0] = 0
+    np.cumsum(lengths, out=offsets[1:])
     n_nodes = int(offsets[-1])
-    if n_nodes:
-        points = np.concatenate([np.asarray(line, dtype=np.float32).reshape(-1, 3) for line in streamlines])
-    else:
+
+    if n_nodes == 0:
         points = np.empty((0, 3), dtype=np.float32)
-    index = np.arange(n_nodes)
-    start = np.repeat(offsets[:-1], lengths)
-    end = np.repeat(offsets[1:], lengths)
-    flags = (index > start).astype(np.uint32) | ((index < end - 1).astype(np.uint32) << 1)
-    return np.ascontiguousarray(points), flags, offsets
+    elif _is_point_array(streamlines):
+        points = np.ascontiguousarray(streamlines[start:end], dtype=np.float32).reshape(-1, 3)
+    else:
+        points = None
+        if _is_array_sequence(streamlines):
+            points = _contiguous_slice(streamlines, start, end, lengths, n_nodes)
+        if points is None:
+            points = np.ascontiguousarray(np.concatenate([
+                np.asarray(line, dtype=np.float32).reshape(-1, 3)
+                for line in _subset(streamlines, start, end)
+            ]))
+
+    flags = np.full(n_nodes, 3, dtype=np.uint32)
+    if n_nodes:
+        nonempty = lengths > 0
+        first, last = offsets[:-1], offsets[1:] - 1
+        if not nonempty.all():
+            first, last = first[nonempty], last[nonempty]
+        flags[first] &= np.uint32(2)
+        flags[last] &= np.uint32(1)
+    return points, flags, offsets
 
