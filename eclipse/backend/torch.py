@@ -229,23 +229,29 @@ class ECLIPSETorch:
 
 
     @torch.inference_mode()  # thread-local: set here, since embed may run in worker threads
-    def embed(self, streamlines):
+    def embed(self, streamlines, per_point=False):
         """Embed each streamline.
 
         Parameters
         ----------
         streamlines : sequence of array_like of shape (n_points, 3)
             E.g. a list of arrays or dipy ``Streamlines``. A streamline may have one or no point.
+        per_point : bool, optional
+            Return the embedding of each point, without averaging them over the streamline.
 
         Returns
         -------
         np.ndarray of shape (n_streamlines, embedding_size), float32
             One row per streamline, in order; a row of zeros for a streamline with no point.
+            With ``per_point``, of shape (total number of points, embedding_size): one row per
+            point, the streamlines concatenated in order.
         """
         if len(streamlines) == 0:
             return np.empty((0, self.embedding_size), dtype=np.float32)
         points, edge_index, batch = self._graph(streamlines)
         nodes = self._encode(self.network, points, edge_index)
+        if per_point:
+            return nodes.cpu().numpy()
         return global_mean_pool(nodes, batch, size=len(streamlines)).cpu().numpy()
 
 

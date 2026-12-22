@@ -56,7 +56,7 @@ def _import_wgpu():
         import wgpu
     except ImportError:
         raise ImportError("wgpu is required to run the model on the GPU with the WebGPU backend. "
-                          "Install it with pip install eclipse-tractography[webgpu]") from None
+                          "Install it with pip install eclipse-py[wgpu]") from None
     return wgpu
 
 
@@ -294,7 +294,11 @@ class ECLIPSEWgpu:
     # ------------------------------------------------------------------------- program
 
     def _build(self, architecture):
-        """Build the passes of ``embed`` and ``forward`` with the functions of the architecture."""
+        """Build the passes of ``embed`` and ``forward`` with the functions of the architecture.
+
+        ``embed`` runs the encoder and the mean over each streamline, or only the encoder with
+        ``per_point``.
+        """
         encoder, nodes = _encoders[architecture](self, "points")
         decoder, output = _decoders[architecture](self, nodes)
         if self._widths[nodes] != self.embedding_size or self._widths[output] != self.input_size:
@@ -306,7 +310,9 @@ class ECLIPSEWgpu:
         pool = self._op(_pool_source(self.embedding_size), {1: nodes, 3: "pooled", 6: "offsets"},
                         threads=("lines", self.embedding_size))
         self._embed_program = (*encoder, pool)
+        self._per_point_program = tuple(encoder)
         self._forward_program = (*encoder, *decoder)
+        self._nodes = nodes
         self._output = output
 
 
@@ -497,17 +503,17 @@ class ECLIPSEWgpu:
         return self._groups[key]
 
 
-    def _run(self, streamlines, program, per_line):
-        """Run ``program`` on the streamlines, batch by batch.
+    def _run(self, streamlines, program, output):
+        """Run ``program`` on the streamlines, batch by batch, and read the buffer ``output``.
 
-        Returns the rows of ``"pooled"`` (one per streamline) with ``per_line``, and otherwise
-        the rows of the output of the decoder (one per point), concatenated in order.
+        Returns its rows, concatenated in order: one per streamline for ``"pooled"``, and one per
+        point for the other buffers.
         """
         if self._released:
             raise RuntimeError("The GPU buffers of this model were freed by release(): "
                                "create a new model to run it again")
-        width = self.embedding_size if per_line else self.input_size
-        output = "pooled" if per_line else self._output
+        per_line = output == "pooled"
+        width = self.embedding_size if per_line else self._widths[output]
         lengths = [len(line) for line in streamlines]
         results = []
         for start, end in _batches(lengths, self._node_limit):
@@ -546,22 +552,28 @@ class ECLIPSEWgpu:
         return np.concatenate(results, axis=0)
 
 
-    def embed(self, streamlines):
+    def embed(self, streamlines, per_point=False):
         """Embed each streamline, as ``eclipse.backend.cpu.ECLIPSE.embed``.
 
         Parameters
         ----------
         streamlines : sequence of array_like of shape (n_points, 3)
             E.g. a list of arrays or dipy ``Streamlines``. A streamline may have one or no point.
+        per_point : bool, optional
+            Return the embedding of each point, without averaging them over the streamline.
 
         Returns
         -------
         np.ndarray of shape (n_streamlines, embedding_size), float32
             One row per streamline, in order; a row of zeros for a streamline with no point.
+            With ``per_point``, of shape (total number of points, embedding_size): one row per
+            point, the streamlines concatenated in order.
         """
         if len(streamlines) == 0:
             return np.empty((0, self.embedding_size), dtype=np.float32)
-        return self._run(streamlines, self._embed_program, per_line=True)
+        if per_point:
+            return self._run(streamlines, self._per_point_program, self._nodes)
+        return self._run(streamlines, self._embed_program, "pooled")
 
 
     def forward(self, streamlines):
@@ -579,7 +591,7 @@ class ECLIPSEWgpu:
         """
         if len(streamlines) == 0:
             return np.empty((0, self.input_size), dtype=np.float32)
-        return self._run(streamlines, self._forward_program, per_line=False)
+        return self._run(streamlines, self._forward_program, self._output)
 
 
     __call__ = forward

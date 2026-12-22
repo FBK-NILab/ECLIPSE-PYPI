@@ -130,6 +130,14 @@ def get_model_config(which="latest", config=None):
 
 
 def _check_config(config):
+    """Check the keys and the values of a custom ``config``, as described in ``get_model_config``.
+
+    Raises
+    ------
+    ValueError
+        If keys are missing or unknown, or if the activation, the aggregation or the architecture
+        is not supported. The sizes are not checked.
+    """
     missing = _CONFIG_FIELDS - set(config)
     unknown = set(config) - _CONFIG_FIELDS
     if missing or unknown:

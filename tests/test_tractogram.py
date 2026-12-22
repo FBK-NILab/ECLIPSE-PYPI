@@ -101,6 +101,43 @@ def test_embeddings_added(tmp_path, reference, checkpoint, ext):
     assert sft_out.origin == sft_in.origin
 
 
+@pytest.mark.parametrize("ext", ["trk", "trx", "tck"])
+def test_per_point_embeddings(tmp_path, reference, checkpoint, ext):
+    path, state_dict = checkpoint
+    metadata = ext != "tck"  # a .tck file cannot store it
+    tractogram = write_tractogram(tmp_path, reference, ext, metadata=metadata)
+    out = tmp_path / "out"
+
+    returned = embed_tractogram(tractogram, reference_for(ext, reference), out,
+                                checkpoint_path=path, backend="cpu", chunk_dim=4, per_point=True)
+
+    sft_in = load_tractogram(str(tractogram), reference_for(ext, reference))
+    sft_out = load_output(out / "bundle_with_embeddings.trx")
+    model = ECLIPSE(state_dict)
+    for sft in (returned, sft_out):
+        assert set(sft.data_per_point) == ({"fa", "embeddings"} if metadata else {"embeddings"})
+        assert set(sft.data_per_streamline) == ({"cluster"} if metadata else set())
+        embeddings = sft.data_per_point["embeddings"]
+        assert embeddings.get_data().shape == (len(sft_in.streamlines.get_data()), EMBEDDING_SIZE)
+        for values, line in zip(embeddings, sft_in.streamlines, strict=True):
+            np.testing.assert_allclose(values, model.embed([line], per_point=True),
+                                       rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("per_point", [False, True])
+def test_embeddings_of_the_other_kind_kept(tmp_path, reference, checkpoint, per_point):
+    path = checkpoint[0]
+    first, second = tmp_path / "first", tmp_path / "second"
+    embed_tractogram(write_tractogram(tmp_path, reference, "trk"), out_path=first,
+                     checkpoint_path=path, backend="cpu", per_point=per_point)
+    embed_tractogram(first / "bundle_with_embeddings.trx", out_path=second,
+                     checkpoint_path=path, backend="cpu", per_point=not per_point)
+
+    sft = load_output(second / "bundle_with_embeddings_with_embeddings.trx")
+    means = [values.mean(axis=0) for values in sft.data_per_point["embeddings"]]
+    np.testing.assert_allclose(means, sft.data_per_streamline["embeddings"], rtol=1e-4, atol=1e-4)
+
+
 def test_input_file_unchanged(tmp_path, reference, checkpoint):
     tractogram = write_tractogram(tmp_path, reference, "trk")
     before = tractogram.read_bytes()
@@ -209,6 +246,25 @@ def test_missing_input_raises(tmp_path, checkpoint):
     with pytest.raises(FileNotFoundError):
         embed_tractogram(tmp_path / "missing.trk", out_path=tmp_path / "out",
                          checkpoint_path=checkpoint[0], backend="cpu")
+
+
+def test_trk_header_mismatch_raises(tmp_path, reference, checkpoint):
+    tractogram = write_tractogram(tmp_path, reference, "trk")
+    other = tmp_path / "other.nii.gz"
+    nib.save(nib.Nifti1Image(np.zeros((12, 14, 10), dtype=np.float32), np.eye(4)), other)
+    out = tmp_path / "out"
+    with pytest.raises(ValueError, match="does not match the reference"):
+        embed_tractogram(tractogram, str(other), out, checkpoint_path=checkpoint[0],
+                         backend="cpu")
+    assert not out.exists()
+
+
+def test_unsupported_format_raises(tmp_path, reference, checkpoint):
+    path = tmp_path / "bundle.txt"
+    path.write_text("not a tractogram")
+    with pytest.raises(ValueError, match="not supported"):
+        embed_tractogram(path, str(reference), tmp_path / "out", checkpoint_path=checkpoint[0],
+                         backend="cpu")
 
 
 @pytest.mark.parametrize(

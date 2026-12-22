@@ -19,6 +19,7 @@ from eclipse.inference import (
     embed,
     embed_streamlines,
     load_model,
+    split_points,
 )
 
 HAVE_WGPU = importlib.util.find_spec("wgpu") is not None
@@ -41,6 +42,16 @@ class FakeModel:
         self.chunk_sizes.append(len(streamlines))
         self.threads.add(threading.get_ident())
         return np.array([[line[0][0], len(line)] for line in streamlines], dtype=np.float32)
+
+
+class FakePointModel(FakeModel):
+    """With ``per_point``, embeds each point as (its x, number of points of its streamline)."""
+
+    def embed(self, streamlines, per_point=False):
+        embeddings = super().embed(streamlines)
+        if not per_point:
+            return embeddings
+        return np.array([[p[0], len(line)] for line in streamlines for p in line], dtype=np.float32)
 
 
 def make_streamlines(n, seed=0):
@@ -225,6 +236,35 @@ def test_empty_input():
     assert model.chunk_sizes == []
 
 
+@pytest.mark.parametrize("chunk_dim", [1, 4, 100])
+@pytest.mark.parametrize("workers", [None, 4])
+@pytest.mark.parametrize("on_gpu", [False, True])
+def test_per_point_independent_of_chunks_and_workers(chunk_dim, workers, on_gpu):
+    streamlines = make_streamlines(13)
+    result = embed_streamlines(FakePointModel(on_gpu), streamlines, chunk_dim=chunk_dim,
+                               workers=workers, per_point=True)
+    expected = np.array([[p[0], len(line)] for line in streamlines for p in line], np.float32)
+    np.testing.assert_array_equal(result, expected)
+
+
+def test_per_point_is_off_by_default():
+    streamlines = make_streamlines(5)
+    result = embed_streamlines(FakePointModel(), streamlines)
+    np.testing.assert_array_equal(result, expected_fake_embeddings(streamlines))
+
+
+def test_per_point_empty_input():
+    assert embed_streamlines(FakePointModel(), [], per_point=True).shape == (0, 2)
+
+
+@pytest.mark.parametrize("lengths", [[], [3], [2, 0, 4, 1], [0, 0]])
+def test_split_points(lengths):
+    values = np.arange(2 * sum(lengths)).reshape(-1, 2)
+    parts = split_points(values, [np.zeros((n, 3)) for n in lengths])
+    assert [len(part) for part in parts] == lengths
+    np.testing.assert_array_equal(np.concatenate([values[:0], *parts]), values)
+
+
 # ---------------------------------------------------------------- load_model
 
 
@@ -258,7 +298,7 @@ def test_load_model_not_a_checkpoint(tmp_path):
 
 @pytest.mark.skipif(HAVE_TORCH, reason="torch and torch_geometric are installed")
 def test_load_model_torch_without_torch_raises(checkpoint):
-    with pytest.raises(ImportError, match=r"eclipse-tractography\[torch\]"):
+    with pytest.raises(ImportError, match=r"eclipse-py\[torch\]"):
         load_model(checkpoint[0], backend="torch")
 
 
@@ -282,10 +322,11 @@ def test_load_model_torch(checkpoint, gpu):
 
 @pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
 def test_load_model_gpu_without_wgpu_raises(checkpoint):
-    with pytest.raises(ImportError, match=r"eclipse-tractography\[webgpu\]"):
+    with pytest.raises(ImportError, match=r"eclipse-py\[wgpu\]"):
         load_model(checkpoint[0], gpu=0)
 
 
+@pytest.mark.wgpu
 def test_load_model_on_the_gpu(checkpoint):
     pytest.importorskip("wgpu")
     from eclipse.backend.wgpu import ECLIPSEWgpu, list_webgpu_adapters
@@ -379,6 +420,17 @@ def test_embed_end_to_end(checkpoint, chunk_dim, workers):
     result = embed(streamlines, checkpoint_path=path, chunk_dim=chunk_dim, workers=workers)
 
     assert result.shape == (7, expected.shape[1])
+    np.testing.assert_allclose(result, expected, rtol=1e-5, atol=1e-5)
+
+
+@pytest.mark.parametrize("chunk_dim, workers", [(10000, None), (2, 3)])
+def test_embed_per_point(checkpoint, chunk_dim, workers):
+    path, state_dict = checkpoint
+    streamlines = make_streamlines(7)
+    result = embed(streamlines, checkpoint_path=path, backend="cpu", chunk_dim=chunk_dim,
+                   workers=workers, per_point=True)
+    assert result.shape[0] == sum(len(line) for line in streamlines)
+    expected = ECLIPSE(state_dict).embed(streamlines, per_point=True)
     np.testing.assert_allclose(result, expected, rtol=1e-5, atol=1e-5)
 
 

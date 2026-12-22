@@ -152,6 +152,8 @@ def test_matches_the_cpu_model(activation, aggr):
     model = ECLIPSETorch(state_dict, "custom", config)
     reference = ECLIPSE(state_dict, "custom", config)
     assert_close(model.embed(streamlines), reference.embed(streamlines))
+    assert_close(model.embed(streamlines, per_point=True),
+                 reference.embed(streamlines, per_point=True))
     assert_close(model.forward(streamlines), reference.forward(streamlines))
 
 
@@ -168,6 +170,8 @@ def test_matches_the_cpu_model_for_other_sizes(changes):
     model = ECLIPSETorch(state_dict, "custom", config)
     reference = ECLIPSE(state_dict, "custom", config)
     assert_close(model.embed(streamlines), reference.embed(streamlines))
+    assert_close(model.embed(streamlines, per_point=True),
+                 reference.embed(streamlines, per_point=True))
     assert_close(model.forward(streamlines), reference.forward(streamlines))
 
 
@@ -188,6 +192,7 @@ def test_zero_point_streamlines(model):
 
 def test_no_streamlines(model):
     assert model.embed([]).shape == (0, 32)
+    assert model.embed([], per_point=True).shape == (0, 32)
     assert model.forward([]).shape == (0, 3)
 
 
@@ -246,4 +251,6 @@ def test_matches_the_cpu_model_on_cuda(state_dict):
     reference = ECLIPSE(state_dict)
     assert model.on_gpu
     assert_close(model.embed(streamlines), reference.embed(streamlines))
+    assert_close(model.embed(streamlines, per_point=True),
+                 reference.embed(streamlines, per_point=True))
     assert_close(model.forward(streamlines), reference.forward(streamlines))
