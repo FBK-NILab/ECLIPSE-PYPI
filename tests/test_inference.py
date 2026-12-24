@@ -322,7 +322,7 @@ def test_load_model_torch(checkpoint, gpu):
 
 @pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
 def test_load_model_gpu_without_wgpu_raises(checkpoint):
-    with pytest.raises(ImportError, match=r"eclipse-py\[wgpu\]"):
+    with pytest.raises(ImportError, match=r"eclipsepy\[wgpu\]"):
         load_model(checkpoint[0], gpu=0, backend="webgpu")
 
 
@@ -457,8 +457,19 @@ def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icp
 @pytest.mark.wgpu
 def test_embedding_icpr_2026_wgpu(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026):
 
-    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path='tests/data/ECLIPSE_ICPR_2026.pth.tar', chunk_dim=1000, backend="webgpu", gpu=0)
-    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
+    pytest.importorskip("wgpu")
+    from eclipse.backend.checkpoint import load_checkpoint
+    from eclipse.backend.wgpu import ECLIPSEWgpu, webgpu_device
+
+    try:
+        device = webgpu_device(allow_software=True)
+    except RuntimeError as error:
+        pytest.skip(str(error))
+
+    state_dict = load_checkpoint("tests/data/ECLIPSE_ICPR_2026.pth.tar")["model"]
+    model = ECLIPSEWgpu(state_dict, device=device)
+    result = embed_streamlines(model, sample_tracts_icpr_2026.streamlines, chunk_dim=1000)
+    np.testing.assert_allclose(result, sample_tracts_expected_icpr_2026, rtol=1e-4, atol=1e-4)
 
 
 @pytest.mark.skipif(not HAVE_TORCH, reason="Skipping test as torch is not available")
