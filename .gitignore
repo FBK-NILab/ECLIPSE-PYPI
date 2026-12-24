@@ -54,6 +54,7 @@ docs/_build/
 *.pth.tar
 *.h5
 *.npz
+!tests/data/*
 
 # Environment / secrets
 .env
