@@ -358,7 +358,7 @@ def test_load_model_torch(checkpoint, gpu):
 @pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
 def test_load_model_gpu_without_wgpu_raises(checkpoint):
     with pytest.raises(ImportError, match=r"eclipsepy\[wgpu\]"):
-        load_model(checkpoint[0], gpu=0)
+        load_model(checkpoint[0], gpu=0, backend="webgpu")
 
 
 @pytest.mark.wgpu
@@ -369,7 +369,7 @@ def test_load_model_on_the_gpu(checkpoint):
     if not list_webgpu_adapters():
         pytest.skip("no WebGPU compatible GPU")
     path, state_dict = checkpoint
-    model = load_model(path, gpu=0)
+    model = load_model(path, gpu=0, backend="webgpu")
     assert isinstance(model, ECLIPSEWgpu) and model.on_gpu
     streamlines = [np.random.default_rng(0).normal(size=(n, 3)).astype(np.float32) for n in (5, 0, 40)]
     np.testing.assert_allclose(model.embed(streamlines), ECLIPSE(state_dict).embed(streamlines),
@@ -480,3 +480,36 @@ def test_embed_with_released_checkpoint():
     result = embed(streamlines)
     assert result.shape == (4, _common.get_model_config()["embedding_size"])
     assert np.isfinite(result).all()
+
+
+def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026):
+
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path='tests/data/ECLIPSE_ICPR_2026.pth.tar', chunk_dim=1000, backend="cpu", workers=2)
+    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
+
+
+@pytest.mark.skipif(not HAVE_WGPU, reason="Skipping test as wgpu is not available")
+@pytest.mark.wgpu
+def test_embedding_icpr_2026_wgpu(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026):
+
+    pytest.importorskip("wgpu")
+    from eclipse.backend.checkpoint import load_checkpoint
+    from eclipse.backend.wgpu import ECLIPSEWgpu, webgpu_device
+
+    try:
+        device = webgpu_device(allow_software=True)
+    except RuntimeError as error:
+        pytest.skip(str(error))
+
+    state_dict = load_checkpoint("tests/data/ECLIPSE_ICPR_2026.pth.tar")["model"]
+    model = ECLIPSEWgpu(state_dict, device=device)
+    result = embed_streamlines(model, sample_tracts_icpr_2026.streamlines, chunk_dim=1000)
+    np.testing.assert_allclose(result, sample_tracts_expected_icpr_2026, rtol=1e-4, atol=1e-4)
+
+
+@pytest.mark.skipif(not HAVE_TORCH, reason="Skipping test as torch is not available")
+@pytest.mark.torch
+def test_embedding_icpr_2026_torch(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026):
+
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path='tests/data/ECLIPSE_ICPR_2026.pth.tar', chunk_dim=1000, backend="torch")
+    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
