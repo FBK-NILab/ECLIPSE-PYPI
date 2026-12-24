@@ -21,7 +21,6 @@ from eclipse.inference import (
     load_model,
     split_points,
 )
-from conftest import sample_tracts_expected_icpr_2026, sample_tracts_icpr_2026
 
 HAVE_WGPU = importlib.util.find_spec("wgpu") is not None
 HAVE_TORCH = all(importlib.util.find_spec(name) for name in ("torch", "torch_geometric"))
@@ -448,10 +447,10 @@ def test_embed_with_released_checkpoint():
     assert np.isfinite(result).all()
 
 
-@pytest.mark.parametriza("backend", ["cpu", "webgpu", "torch"])
-def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, checkpoint, backend):
+@pytest.mark.parametrize("backend", ["cpu", "webgpu", "torch"])
+def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, backend):
 
-    path, state_dict = checkpoint
-    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path=path, chunk_dim=1000, backend=backend, workers=2)
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path='tests/data/ECLIPSE_ICPR_2026.pth.tar', chunk_dim=1000, backend=backend, workers=2)
+    print(np.max(np.abs(result - sample_tracts_expected_icpr_2026)))
     assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
 
