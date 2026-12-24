@@ -3,7 +3,7 @@
 **Edge-Convolution Latent Inference for Brain Tractography Embedding**
 
 ECLIPSE embeds each streamline of a tractogram into a 32-dimensional vector, using a pretrained
-model. This package, `eclipse-py`, contains the inference code only: it runs on the CPU or on the
+model. This package, `eclipsepy`, contains the inference code only: it runs on the CPU or on the
 GPU, does not need PyTorch, and downloads the model weights by itself.
 
 ## Installation
@@ -11,15 +11,16 @@ GPU, does not need PyTorch, and downloads the model weights by itself.
 Python 3.12 or later is required.
 
 ```bash
-pip install eclipse-py
+pip install eclipsepy
 ```
 
 This is enough to run on the CPU. The other options need an extra:
 
 | Command | What it adds |
 |---|---|
-| `pip install "eclipse-py[wgpu]"` | GPU support through WebGPU, without PyTorch |
-| `pip install "eclipse-py[torch]"` | The original PyTorch model, on the CPU or with CUDA |
+| `pip install "eclipsepy[wgpu]"` | GPU support through WebGPU, without PyTorch |
+| `pip install "eclipsepy[torch]"` | The original PyTorch model, on the CPU or with CUDA |
+| `pip install "eclipsepy[all]"` | Both of the above |
 
 For a PyTorch build that matches your CUDA version, install PyTorch first, following the
 [official instructions](https://pytorch.org/get-started/locally/).
@@ -27,7 +28,7 @@ For a PyTorch build that matches your CUDA version, install PyTorch first, follo
 To install the development version:
 
 ```bash
-pip install "eclipse-py @ git+https://github.com/FBK-NILab/ECLIPSE-PYPI"
+pip install "eclipsepy @ git+https://github.com/FBK-NILab/ECLIPSE-PYPI"
 ```
 
 ## Command line
@@ -89,7 +90,8 @@ streamlines = load_tractogram("sub01.trk", "same").streamlines
 embeddings = eclipse.embed(streamlines)  # NumPy array, shape (n_streamlines, 32)
 ```
 
-`streamlines` can also be a list of arrays of shape `(n_points, 3)`. The coordinates must be in
+`streamlines` can also be a list of arrays of shape `(n_points, 3)`, or one array of shape
+`(n_streamlines, n_points, 3)` when they all have the same number of points. The coordinates must be in
 RASMM (world coordinates, in millimeters), which is what `load_tractogram` gives by default. The
 embeddings are in the order of the streamlines.
 
@@ -146,6 +148,10 @@ All the backends use the same weights and give the same embeddings, up to roundi
 Every backend runs on the CPU unless you choose a GPU, with `--gpu 0` or `gpu=0`. The index depends
 on the backend: with `webgpu`, 0 is usually the most powerful GPU
 (`eclipse.backend.wgpu.list_webgpu_adapters()` lists them); with `torch`, it is the CUDA index.
+
+**NOTE**: by installing torch as a dependency with pip install eclipse[torch], the solver will not install CUDA
+support. If you want to use torch with CUDA, follow [official instructions](https://pytorch.org/get-started/locally/). 
+Be sure to choose a version of torch >= 2.8.0 and <2.16.0.
 
 ## Weights
 

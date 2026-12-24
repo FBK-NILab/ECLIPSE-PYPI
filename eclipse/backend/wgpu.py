@@ -34,6 +34,7 @@ from ._common import (
     WORKGROUP_SIZE,
     Dense,
     _graph,
+    _lengths,
     fold_weights,
     get_model_config,
     split_first,
@@ -56,7 +57,7 @@ def _import_wgpu():
         import wgpu
     except ImportError:
         raise ImportError("wgpu is required to run the model on the GPU with the WebGPU backend. "
-                          "Install it with pip install eclipse-py[wgpu]") from None
+                          "Install it with pip install eclipsepy[wgpu]") from None
     return wgpu
 
 
@@ -164,8 +165,8 @@ def _batches(lengths, limit):
 
     Parameters
     ----------
-    lengths : sequence of int
-        Number of points of each streamline.
+    lengths : array_like of int
+        Number of points of each streamline, e.g. from ``_lengths``.
     limit : int
         Maximum number of points of a batch. A streamline longer than this gets a batch of its
         own.
@@ -176,13 +177,17 @@ def _batches(lengths, limit):
         The batch is ``streamlines[start:end]``. The batches cover every streamline, in order;
         with no streamline, a single empty batch ``(0, 0)``.
     """
-    start, nodes = 0, 0
-    for i, n in enumerate(lengths):
-        if nodes and nodes + n > limit:
-            yield start, i
-            start, nodes = i, 0
-        nodes += n
-    yield start, len(lengths)
+    n_lines = len(lengths)
+    if n_lines == 0:
+        yield 0, 0
+        return
+    cum = np.cumsum(np.asarray(lengths, dtype=np.int64))
+    start = 0
+    while start < n_lines:
+        base = int(cum[start - 1]) if start else 0
+        end = max(int(np.searchsorted(cum, base + limit, side="right")), start + 1)
+        yield start, end
+        start = end
 
 
 def _node_limits(max_nodes, buffer_limit, widest):
@@ -514,10 +519,10 @@ class ECLIPSEWgpu:
                                "create a new model to run it again")
         per_line = output == "pooled"
         width = self.embedding_size if per_line else self._widths[output]
-        lengths = [len(line) for line in streamlines]
+        lengths = _lengths(streamlines)
         results = []
         for start, end in _batches(lengths, self._node_limit):
-            points, flags, offsets = _graph(streamlines[start:end])
+            points, flags, offsets = _graph(streamlines, start, end)
             n_nodes, n_lines = len(points), end - start
             if n_nodes > self._hard_limit:
                 raise ValueError(
