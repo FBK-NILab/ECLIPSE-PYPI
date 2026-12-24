@@ -169,6 +169,41 @@ def test_invalid_streamline_shape(bad):
         check_streamlines(streamlines)
 
 
+def test_valid_streamlines_as_arrays():
+    from dipy.tracking.streamline import Streamlines
+
+    check_streamlines(Streamlines(make_streamlines(5)))
+    check_streamlines(np.zeros((4, 6, 3)))
+    check_streamlines(np.zeros((0, 6, 3)))
+
+
+@pytest.mark.parametrize("bad", [np.zeros((4, 6, 2)), np.zeros((4, 3))])
+def test_invalid_streamline_arrays(bad):
+    with pytest.raises(ValueError, match="streamline 0"):
+        check_streamlines(bad)
+
+
+def test_invalid_array_sequence():
+    from nibabel.streamlines import ArraySequence
+
+    with pytest.raises(ValueError, match="streamline 0"):
+        check_streamlines(ArraySequence([np.zeros((5, 2)), np.zeros((3, 2))]))
+
+
+@pytest.mark.parametrize("as_array", [False, True])
+def test_embed_streamlines_and_arrays_agree(checkpoint, as_array):
+    from dipy.tracking.streamline import Streamlines
+
+    lines = [np.random.default_rng(i).normal(size=(6, 3)).astype(np.float32) for i in range(9)]
+    data = np.stack(lines) if as_array else Streamlines(lines)
+    model = load_model(checkpoint[0], backend="cpu")
+    for per_point in (False, True):
+        np.testing.assert_array_equal(
+            embed_streamlines(model, data, chunk_dim=4, per_point=per_point),
+            embed_streamlines(model, lines, chunk_dim=4, per_point=per_point),
+        )
+
+
 def test_valid_streamlines():
     check_streamlines(make_streamlines(5) + [[[0, 0, 0], [1, 1, 1]]])
 

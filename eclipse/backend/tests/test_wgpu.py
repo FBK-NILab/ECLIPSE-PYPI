@@ -161,6 +161,24 @@ def test_batches_streamline_longer_than_the_limit_alone():
     assert list(_batches([50], 10)) == [(0, 1)]
 
 
+@pytest.mark.parametrize("seed", range(5))
+@pytest.mark.parametrize("limit", [1, 5, 40])
+def test_batches_are_full(seed, limit):
+    """Each batch fits the limit or is one long streamline, and the next one would not fit."""
+    rng = np.random.default_rng(seed)
+    lengths = rng.integers(0, 12, 200) * (rng.random(200) > 0.2)  # with empty streamlines
+    batches = list(_batches(lengths, limit))
+    assert batches == list(_batches(list(lengths), limit))
+    assert [start for start, _ in batches[1:]] == [end for _, end in batches[:-1]]
+    assert batches[0][0] == 0 and batches[-1][1] == len(lengths)
+    for start, end in batches:
+        nodes = lengths[start:end].sum()
+        assert end > start
+        assert nodes <= limit or np.count_nonzero(lengths[start:end]) == 1
+        if end < len(lengths):
+            assert nodes + lengths[end] > limit
+
+
 def test_batches_empty_streamlines_are_kept():
     assert list(_batches([0, 0, 0], 10)) == [(0, 3)]
     assert list(_batches([10, 0, 0, 1], 10)) == [(0, 3), (3, 4)]

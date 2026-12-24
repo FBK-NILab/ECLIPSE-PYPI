@@ -190,6 +190,15 @@ def test_zero_point_streamlines(model):
     assert embeddings[1].any()
 
 
+def test_read_only_array_sequence(model, recwarn):
+    from dipy.tracking.streamline import Streamlines
+
+    lines = Streamlines(random_streamlines([5, 3]))
+    lines._data.flags.writeable = False  # as a memory-mapped file opened read-only
+    np.testing.assert_array_equal(model.embed(lines), model.embed(list(lines)))
+    assert not [w for w in recwarn if "not writable" in str(w.message)]
+
+
 def test_no_streamlines(model):
     assert model.embed([]).shape == (0, 32)
     assert model.embed([], per_point=True).shape == (0, 32)
