@@ -3,6 +3,7 @@ import logging
 import numpy as np
 import pytest
 from dipy.tracking.streamline import Streamlines
+from nibabel.streamlines import ArraySequence
 
 from eclipse.backend._common import (
     _ACTIVATIONS,
@@ -15,6 +16,7 @@ from eclipse.backend._common import (
     _architectures,
     _available_config_keys,
     _graph,
+    _lengths,
     _released_configs,
     fold_mlp,
     fold_weights,
@@ -409,3 +411,67 @@ def test_graph_accepts_dipy_streamlines():
 
     for a, b in zip(result, expected, strict=True):
         np.testing.assert_array_equal(a, b)
+
+
+def array_sequence(lengths, seed=0, gap=0):
+    """An ArraySequence built from its arrays, so it may hold empty streamlines.
+
+    With ``gap``, ``gap`` unused points are left after each streamline, so that the points of
+    consecutive streamlines are not stored one after the other.
+    """
+    rng = np.random.default_rng(seed)
+    lengths = np.asarray(lengths, dtype=np.int64)
+    seq = ArraySequence()
+    seq._lengths = lengths
+    seq._offsets = np.concatenate([[0], np.cumsum(lengths + gap)[:-1]]).astype(np.int64)
+    seq._data = rng.normal(size=(int((lengths + gap).sum()), 3)).astype(np.float32)
+    return seq
+
+
+def assert_same_graph(result, expected):
+    for a, b in zip(result, expected, strict=True):
+        assert a.dtype == b.dtype
+        np.testing.assert_array_equal(a, b)
+
+
+LENGTHS = [3, 1, 0, 5, 2, 0, 0, 4, 1]
+
+
+@pytest.mark.parametrize("gap", [0, 2], ids=["contiguous", "with gaps"])
+@pytest.mark.parametrize("start, end", [(0, None), (2, 7), (3, 4), (5, 7), (4, 4)])
+def test_graph_of_an_array_sequence_matches_a_list(gap, start, end):
+    seq = array_sequence(LENGTHS, gap=gap)
+    lines = [np.array(line) for line in seq]
+    stop = len(lines) if end is None else end
+    expected = _graph(lines[start:stop])
+    assert_same_graph(_graph(seq, start, end), expected)
+    assert_same_graph(_graph(seq[start:stop]), expected)
+    np.testing.assert_array_equal(_lengths(seq, start, end), [len(x) for x in lines[start:stop]])
+
+
+def test_graph_of_a_float64_array_sequence():
+    seq = array_sequence([2, 3])
+    seq._data = seq._data.astype(np.float64)
+    assert_same_graph(_graph(seq), _graph([np.array(line) for line in seq]))
+
+
+@pytest.mark.parametrize("shape", [(4, 5, 3), (1, 1, 3), (3, 0, 3), (0, 7, 3)])
+@pytest.mark.parametrize("start, end", [(0, None), (1, 3)])
+def test_graph_of_a_3d_array_matches_a_list(shape, start, end):
+    array = np.random.default_rng(0).normal(size=shape)
+    lines = list(array)
+    stop = len(lines) if end is None else end
+    assert_same_graph(_graph(array, start, end), _graph(lines[start:stop]))
+    np.testing.assert_array_equal(_lengths(array, start, end), [shape[1]] * len(lines[start:stop]))
+
+
+@pytest.mark.parametrize("start, end", [(0, None), (1, 4), (2, 2)])
+def test_graph_of_a_list_with_start_and_end(start, end):
+    lines = make_streamlines([3, 1, 0, 2, 4])
+    stop = len(lines) if end is None else end
+    assert_same_graph(_graph(lines, start, end), _graph(lines[start:stop]))
+
+
+def test_graph_flags_of_single_and_empty_streamlines():
+    _, flags, _ = _graph(array_sequence([1, 0, 2, 0, 1, 3]))
+    np.testing.assert_array_equal(flags, [0, 2, 1, 0, 2, 3, 1])

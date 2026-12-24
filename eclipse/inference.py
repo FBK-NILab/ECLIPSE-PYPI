@@ -27,6 +27,7 @@ from dipy.io.streamline import load_tractogram, save_tractogram
 from dipy.utils.logging import get_logger
 from tqdm import tqdm
 
+from .backend._common import _is_array_sequence, _is_point_array, _lengths
 from .backend.checkpoint import load_checkpoint
 from .fetcher import get_checkpoint_path
 
@@ -59,7 +60,17 @@ def check_streamlines(streamlines):
     ------
     ValueError
         If a streamline does not have shape (n_points, 3); the message gives its index.
+
+    Notes
+    -----
+    An ``ArraySequence`` (dipy ``Streamlines``) or an array of shape (n_streamlines, n_points, 3)
+    is checked at once from the shape of its data, without a loop over the streamlines.
     """
+    if len(streamlines) == 0 or _is_point_array(streamlines):
+        return
+    if _is_array_sequence(streamlines) and streamlines._data.ndim == 2 \
+            and streamlines._data.shape[1] == 3:
+        return
     for i, line in enumerate(streamlines):
         shape = np.shape(line)
         if len(shape) != 2 or shape[1] != 3:
@@ -86,7 +97,7 @@ def _load_torch(state_dict, which, config, gpu):
     except ImportError as error:
         raise ImportError(
             "The torch backend needs torch and torch_geometric: "
-            "pip install eclipse-py[torch]"
+            "pip install eclipsepy[torch]"
         ) from error
 
     return ECLIPSETorch(state_dict, which=which, config=config, device=torch_device(gpu))
@@ -304,8 +315,9 @@ def split_points(values, streamlines):
     list of np.ndarray of shape (n_points, n)
         One view of ``values`` for each streamline, in order.
     """
-    ends = np.cumsum([len(line) for line in streamlines], dtype=np.int64)
-    return [values[end - len(line):end] for line, end in zip(streamlines, ends, strict=True)]
+    lengths = _lengths(streamlines)
+    ends = np.cumsum(lengths)
+    return [values[end - n:end] for n, end in zip(lengths, ends, strict=True)]
 
 
 def embed_tractogram(
