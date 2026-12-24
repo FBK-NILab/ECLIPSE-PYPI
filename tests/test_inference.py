@@ -323,7 +323,7 @@ def test_load_model_torch(checkpoint, gpu):
 @pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
 def test_load_model_gpu_without_wgpu_raises(checkpoint):
     with pytest.raises(ImportError, match=r"eclipse-py\[wgpu\]"):
-        load_model(checkpoint[0], gpu=0)
+        load_model(checkpoint[0], gpu=0, backend="webgpu")
 
 
 @pytest.mark.wgpu
@@ -447,10 +447,23 @@ def test_embed_with_released_checkpoint():
     assert np.isfinite(result).all()
 
 
-@pytest.mark.parametrize("backend", ["cpu", "webgpu", "torch"])
-def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, backend):
+def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026):
 
-    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path='tests/data/ECLIPSE_ICPR_2026.pth.tar', chunk_dim=1000, backend=backend, workers=2)
-    print(np.max(np.abs(result - sample_tracts_expected_icpr_2026)))
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path='tests/data/ECLIPSE_ICPR_2026.pth.tar', chunk_dim=1000, backend="cpu", workers=2)
     assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
 
+
+@pytest.mark.skipif(not HAVE_WGPU, reason="Skipping test as wgpu is not available")
+@pytest.mark.wgpu
+def test_embedding_icpr_2026_wgpu(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026):
+
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path='tests/data/ECLIPSE_ICPR_2026.pth.tar', chunk_dim=1000, backend="webgpu", gpu=0)
+    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
+
+
+@pytest.mark.skipif(not HAVE_TORCH, reason="Skipping test as torch is not available")
+@pytest.mark.torch
+def test_embedding_icpr_2026_torch(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026):
+
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path='tests/data/ECLIPSE_ICPR_2026.pth.tar', chunk_dim=1000, backend="torch")
+    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
