@@ -334,7 +334,7 @@ def test_load_model_on_the_gpu(checkpoint):
     if not list_webgpu_adapters():
         pytest.skip("no WebGPU compatible GPU")
     path, state_dict = checkpoint
-    model = load_model(path, gpu=0)
+    model = load_model(path, gpu=0, backend="webgpu")
     assert isinstance(model, ECLIPSEWgpu) and model.on_gpu
     streamlines = [np.random.default_rng(0).normal(size=(n, 3)).astype(np.float32) for n in (5, 0, 40)]
     np.testing.assert_allclose(model.embed(streamlines), ECLIPSE(state_dict).embed(streamlines),

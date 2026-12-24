@@ -77,7 +77,7 @@ def test_defaults():
         "checkpoint_path": None,
         "reference": "same",
         "gpu": None,
-        "backend": "webgpu",
+        "backend": "cpu",
         "chunk_dim": 5000,
         "workers": None,
         "per_point": False,
