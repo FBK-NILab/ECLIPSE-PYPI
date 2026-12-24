@@ -448,23 +448,10 @@ def test_embed_with_released_checkpoint():
     assert np.isfinite(result).all()
 
 
-def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, checkpoint):
+@pytest.mark.parametriza("backend", ["cpu", "webgpu", "torch"])
+def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, checkpoint, backend):
 
     path, state_dict = checkpoint
-    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path=path, chunk_dim=1000, backend="cpu", workers=2)
-    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
-
-
-def test_embedding_icpr_2026_wgpu(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, checkpoint):
-
-    path, state_dict = checkpoint
-    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path=path, chunk_dim=1000, gpu=0, backend="webgpu")
-    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
-
-
-def test_embedding_icpr_2026_torch(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, checkpoint):
-
-    path, state_dict = checkpoint
-    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path=path, chunk_dim=1000, backend="torch", gpu=0)
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path=path, chunk_dim=1000, backend=backend, workers=2)
     assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
 
