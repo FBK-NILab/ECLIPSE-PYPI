@@ -31,7 +31,7 @@ dependencies = ["tqdm", "numpy", "dipy>=1.12.1"]
 [project.optional-dependencies]
 wgpu = ["wgpu"]
 torch = ["torch>=2.8.0,<2.16.0", "torch_geometric>=2.7.0"]
-all = ["eclipse-py[wgpu,torch]"]
+all = ["eclipsepy[wgpu,torch]"]
 dev = ["pytest", "pytest-cov", "ruff"]
 
 [project.scripts]

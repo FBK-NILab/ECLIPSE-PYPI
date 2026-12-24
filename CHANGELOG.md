@@ -20,7 +20,7 @@ First release of `eclipsepy`, the installable version of the inference code of
 - Three backends that give the same embeddings, up to rounding:
   - `webgpu` (default): NumPy on the CPU, WebGPU on the GPU. The GPU needs `eclipsepy[wgpu]`.
   - `cpu`: NumPy only.
-  - `torch`: the original PyTorch model, on the CPU or with CUDA. Needs `eclipse-py[torch]`.
+  - `torch`: the original PyTorch model, on the CPU or with CUDA. Needs `eclipsepy[torch]`.
   - `eclipsepy[all]` installs the dependencies of every backend.
   - The code has been tested against the reference implementation in all versions (CPU-numpy, WebGPU, torch-CPU and torch-CUDA). All tests yielded a max difference lower than 1e-5, compatible with rounding errors of different matrix multiplication implementations. 
 - Automatic download of the checkpoint released for ICPR 2026, from
