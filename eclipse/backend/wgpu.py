@@ -57,7 +57,7 @@ def _import_wgpu():
         import wgpu
     except ImportError:
         raise ImportError("wgpu is required to run the model on the GPU with the WebGPU backend. "
-                          "Install it with pip install eclipse-py[wgpu]") from None
+                          "Install it with pip install eclipsepy[wgpu]") from None
     return wgpu
 
 

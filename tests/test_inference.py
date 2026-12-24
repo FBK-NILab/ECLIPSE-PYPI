@@ -333,7 +333,7 @@ def test_load_model_not_a_checkpoint(tmp_path):
 
 @pytest.mark.skipif(HAVE_TORCH, reason="torch and torch_geometric are installed")
 def test_load_model_torch_without_torch_raises(checkpoint):
-    with pytest.raises(ImportError, match=r"eclipse-py\[torch\]"):
+    with pytest.raises(ImportError, match=r"eclipsepy\[torch\]"):
         load_model(checkpoint[0], backend="torch")
 
 
@@ -357,7 +357,7 @@ def test_load_model_torch(checkpoint, gpu):
 
 @pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
 def test_load_model_gpu_without_wgpu_raises(checkpoint):
-    with pytest.raises(ImportError, match=r"eclipse-py\[wgpu\]"):
+    with pytest.raises(ImportError, match=r"eclipsepy\[wgpu\]"):
         load_model(checkpoint[0], gpu=0)
 
 
