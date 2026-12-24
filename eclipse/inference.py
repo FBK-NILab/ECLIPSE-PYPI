@@ -96,7 +96,7 @@ _loaders = { "cpu": _load_numpy, "webgpu": _load_numpy, "torch": _load_torch}
 
 
 def load_model(
-    checkpoint_path=None, which="latest", config=None, backend="webgpu", gpu=None, verbose=False
+    checkpoint_path=None, which="latest", config=None, backend="cpu", gpu=None, verbose=False
 ):
     """Load ECLIPSE with the chosen backend.
 
@@ -231,7 +231,7 @@ def embed(
     checkpoint_path=None,
     which="latest",
     config=None,
-    backend="webgpu",
+    backend="cpu",
     gpu=None,
     verbose=False,
     chunk_dim=5000,
@@ -315,7 +315,7 @@ def embed_tractogram(
     checkpoint_path=None,
     which="latest",
     config=None,
-    backend="webgpu",
+    backend="cpu",
     gpu=None,
     verbose=False,
     chunk_dim=5000,

@@ -21,6 +21,7 @@ from eclipse.inference import (
     load_model,
     split_points,
 )
+from conftest import sample_tracts_expected_icpr_2026, sample_tracts_icpr_2026
 
 HAVE_WGPU = importlib.util.find_spec("wgpu") is not None
 HAVE_TORCH = all(importlib.util.find_spec(name) for name in ("torch", "torch_geometric"))
@@ -445,3 +446,25 @@ def test_embed_with_released_checkpoint():
     result = embed(streamlines)
     assert result.shape == (4, _common.get_model_config()["embedding_size"])
     assert np.isfinite(result).all()
+
+
+def test_embedding_icpr_2026(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, checkpoint):
+
+    path, state_dict = checkpoint
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path=path, chunk_dim=1000, backend="cpu", workers=2)
+    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
+
+
+def test_embedding_icpr_2026_wgpu(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, checkpoint):
+
+    path, state_dict = checkpoint
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path=path, chunk_dim=1000, gpu=0, backend="webgpu")
+    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
+
+
+def test_embedding_icpr_2026_torch(sample_tracts_icpr_2026, sample_tracts_expected_icpr_2026, checkpoint):
+
+    path, state_dict = checkpoint
+    result = embed(sample_tracts_icpr_2026.streamlines, checkpoint_path=path, chunk_dim=1000, backend="torch", gpu=0)
+    assert np.allclose(result, sample_tracts_expected_icpr_2026, atol=1e-5)
+

@@ -59,11 +59,11 @@ def build_parser():
                         type=int, default=None, dest="gpu")
 
     parser.add_argument("--backend",
-                        help="Implementation of the model: webgpu (default; no PyTorch needed), "
+                        help="Implementation of the model: cpu (default; no PyTorch needed), "
                              "torch (the original PyTorch model, "
                              "runs with CUDA on the GPU; needs torch and torch_geometric) "
-                             "or cpu (NumPy only, cannot be used with --gpu)",
-                        choices=BACKENDS, default="webgpu", dest="backend")
+                             "or webgpu",
+                        choices=BACKENDS, default="cpu", dest="backend")
 
     parser.add_argument("--chunk-dim",
                         help="Number of streamlines embedded at once "
