@@ -3,7 +3,7 @@
 **Edge-Convolution Latent Inference for Brain Tractography Embedding**
 
 ECLIPSE embeds each streamline of a tractogram into a 32-dimensional vector, using a pretrained
-model. This package, `eclipse-py`, contains the inference code only: it runs on the CPU or on the
+model. This package, `eclipsepy`, contains the inference code only: it runs on the CPU or on the
 GPU, does not need PyTorch, and downloads the model weights by itself.
 
 ## Installation
@@ -11,15 +11,15 @@ GPU, does not need PyTorch, and downloads the model weights by itself.
 Python 3.12 or later is required.
 
 ```bash
-pip install eclipse-py
+pip install eclipsepy
 ```
 
 This is enough to run on the CPU. The other options need an extra:
 
 | Command | What it adds |
 |---|---|
-| `pip install "eclipse-py[wgpu]"` | GPU support through WebGPU, without PyTorch |
-| `pip install "eclipse-py[torch]"` | The original PyTorch model, on the CPU or with CUDA |
+| `pip install "eclipsepy[wgpu]"` | GPU support through WebGPU, without PyTorch |
+| `pip install "eclipsepy[torch]"` | The original PyTorch model, on the CPU or with CUDA |
 
 For a PyTorch build that matches your CUDA version, install PyTorch first, following the
 [official instructions](https://pytorch.org/get-started/locally/).
@@ -27,7 +27,7 @@ For a PyTorch build that matches your CUDA version, install PyTorch first, follo
 To install the development version:
 
 ```bash
-pip install "eclipse-py @ git+https://github.com/FBK-NILab/ECLIPSE-PYPI"
+pip install "eclipsepy @ git+https://github.com/FBK-NILab/ECLIPSE-PYPI"
 ```
 
 ## Command line

@@ -107,13 +107,13 @@ def test_select_without_gpus():
 
 @pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
 def test_list_adapters_without_wgpu_raises():
-    with pytest.raises(ImportError, match=r"eclipse-py\[wgpu\]"):
+    with pytest.raises(ImportError, match=r"eclipsepy\[wgpu\]"):
         list_webgpu_adapters()
 
 
 @pytest.mark.skipif(HAVE_WGPU, reason="wgpu is installed")
 def test_device_without_wgpu_raises():
-    with pytest.raises(ImportError, match=r"eclipse-py\[wgpu\]"):
+    with pytest.raises(ImportError, match=r"eclipsepy\[wgpu\]"):
         webgpu_device()
 
 

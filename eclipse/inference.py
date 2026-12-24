@@ -86,7 +86,7 @@ def _load_torch(state_dict, which, config, gpu):
     except ImportError as error:
         raise ImportError(
             "The torch backend needs torch and torch_geometric: "
-            "pip install eclipse-py[torch]"
+            "pip install eclipsepy[torch]"
         ) from error
 
     return ECLIPSETorch(state_dict, which=which, config=config, device=torch_device(gpu))

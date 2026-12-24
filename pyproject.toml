@@ -3,7 +3,7 @@ requires = ["hatchling"]
 build-backend = "hatchling.build"
 
 [project]
-name = "eclipse-py"
+name = "eclipsepy"
 dynamic = ["version"]
 description = "Edge-Convolution Latent Inference for Brain Tractography Embedding"
 readme = "README.md"
