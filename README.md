@@ -20,6 +20,7 @@ This is enough to run on the CPU. The other options need an extra:
 |---|---|
 | `pip install "eclipse-py[wgpu]"` | GPU support through WebGPU, without PyTorch |
 | `pip install "eclipse-py[torch]"` | The original PyTorch model, on the CPU or with CUDA |
+| `pip install "eclipse-py[all]"` | Both of the above |
 
 For a PyTorch build that matches your CUDA version, install PyTorch first, following the
 [official instructions](https://pytorch.org/get-started/locally/).
